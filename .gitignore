@@ -198,6 +198,14 @@ cython_debug/
 #  Cursor is an AI-powered code editor. `.cursorignore` specifies files/directories to
 #  exclude from AI features like autocomplete and code analysis. Recommended for sensitive data
 #  refer to https://docs.cursor.com/context/ignore-files
+
+# Claude Code
+.claude/
+.claude.json
+.claude/settings.local.json
+
+# Logs o archivos temporales relacionados con Claude
+claude*.log
 .cursorignore
 .cursorindexingignore
 

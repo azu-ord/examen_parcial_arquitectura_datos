@@ -1,0 +1,1 @@
+"""Makefile for the project. It defines the build and run commands for the application."""
