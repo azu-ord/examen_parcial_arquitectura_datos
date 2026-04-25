@@ -1,0 +1,89 @@
+main:
+  project_name: "1c-forecast"
+  version: "0.1.0"
+  # https://www.kaggle.com/datasets/ndarshan2797/english-converted-datasets
+  data_source: "kaggle/1c-company-sales"
+
+aws:
+  s3_bucket: "itam-1c-forecast-azucena"
+  region: "us-east-1"
+
+  # Rutas S3
+  s3_paths:
+    bronze: "1c-forecast/bronze"
+    silver: "1c-forecast/silver"
+    gold:   "1c-forecast/gold"
+
+  # Glue Data Catalog 
+  glue:
+    bronze_db: "forecast_bronze"
+    silver_db: "forecast_silver"
+    gold_db:   "forecast_gold"
+
+  # Athena 
+  athena_output: "s3://itam-1c-forecast-azucena/athena-results/"
+
+  # Secrets Manager 
+  secret_name: "itam/rds/1c-forecast/credentials"
+
+rds:
+  db_name: "forecast_db"
+  port: 5432
+  # Tablas streamlit
+  tables:
+    - shops
+    - product_catalog
+    - forecasts
+    - evaluation_metrics
+    - feedback
+    - flagged_products
+
+etl:
+  # Archivos originales de kaggle
+  raw_files:
+    sales_train:     "data/raw/sales_train.csv"
+    items:           "data/raw/items.csv"
+    item_categories: "data/raw/item_categories.csv"
+    shops:           "data/raw/shops.csv"
+    test:            "data/raw/test.csv"
+
+  # Validación de columnas en silver
+  expected_columns:
+    sales_train:
+      - date
+      - date_block_num
+      - shop_id
+      - item_id
+      - item_price
+      - item_cnt_day
+    items:
+      - item_name
+      - item_id
+      - item_category_id
+    item_categories:
+      - item_category_id
+      - item_category_name
+    shops:
+      - shop_id
+      - shop_name
+
+  # Rangos de validación
+  validation:
+    item_price_min: 0.0
+    item_price_max: 500000.0   # máximo precio por item
+    item_cnt_day_min: -100.0   # valores negativos en caso de devoluciones
+    item_cnt_day_max: 5000.0
+    date_block_num_min: 0
+    date_block_num_max: 33     # 33 meses de ventas en el dataset
+
+modeling:
+  # Periodos pronósticados
+  forecast_horizon: 1
+  # Columna target en Silver y Gold
+  target_col: "item_cnt_month"
+  # Período de evaluación
+  eval_period: 33
+  # RMSE para aprobar modelo
+  rmse_threshold: 5.0
+  # Semilla 
+  random_seed: 123
