@@ -37,7 +37,9 @@ def define_styles_app() -> None:
         .block-container {
             padding-top: 1.5rem;
             padding-bottom: 3rem;
-            max-width: 1220px;
+            max-width: 100%;
+            padding-left: 2rem;
+            padding-right: 2rem;
         }
 
         h1 {
