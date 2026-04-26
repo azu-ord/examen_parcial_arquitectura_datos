@@ -10,7 +10,7 @@ import streamlit as st
 import pandas as pd
 from great_tables import GT
 
-from config import define_styles_app
+from config import define_styles_app, render_itam_header
 
 # --- setup
 NEIGHBORHOODS = [
@@ -53,14 +53,16 @@ st.set_page_config(
 )
 
 define_styles_app()
+render_itam_header()
 
-st.title("House Price Prediction App")
-
-tab1, tab2, tab3 = st.tabs(
+tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
     [
-        "📈 Naive Model Neighborhood",
-        "📈 LR Mode Real Time Inference",
-        "📈 LR Model Batch Inference",
+        "📈 Pronóstico individual",
+        "📈 Pronóstico en tiempo real",
+        "📈 Inferencia Batch",
+        "📊 Evaluación de modelos",
+        "💬 Feedback negocio",
+        "🛠️ Productos Problema"
     ]
 )
 
@@ -74,6 +76,7 @@ with tab1:
         options=NEIGHBORHOODS,
         index=0,
         placeholder="Select a neighborhood",
+        key="neighborhood_tab1",
     )
 
     # --- Price estimation
@@ -88,13 +91,14 @@ with tab1:
 
 # tab 2
 with tab2:
-    st.subheader("LR Mode Real Time Inference")
+    st.subheader("LR Model Real Time Inference")
     # --- User Input
     neighborhood = st.selectbox(
-        label="Neighborhood2",
+        label="Neighborhood",
         options=NEIGHBORHOODS,
         index=0,
         placeholder="Select a neighborhood",
+        key="neighborhood_tab2",
     )
     lotarea = st.number_input("Lot Area", format="%f", value=9600.0, step=1.0)
     bedrooms = st.number_input("Bedrooms", format="%f", step=1.0, value=1.0)
@@ -146,6 +150,7 @@ with tab3:
     st.subheader("LR Model Batch Inference")
     # --- 1) Upload predictions
     uploaded_file = st.file_uploader("Upload a new batch")
+    df_inference_raw = None
     if uploaded_file is not None:
         # To read file as bytes:
         bytes_data = uploaded_file.getvalue()
@@ -172,74 +177,76 @@ with tab3:
     # --- 2) Predict
     st.write("Predicting ...")
     if st.button("Predict"):
-        # --- Preprocess dataset
-        clean_cols = [col.lower() for col in df_inference_raw.columns]
-        df_inference_raw.columns = clean_cols
+        if df_inference_raw is None:
+            st.warning("Por favor sube un archivo CSV antes de predecir.")
+        else:
+            # --- Preprocess dataset
+            clean_cols = [col.lower() for col in df_inference_raw.columns]
+            df_inference_raw.columns = clean_cols
 
-        # --- Select columns for prediction
-        df_batch = df_inference_raw.filter(
-            [
-                "neighborhood",
-                "lotarea",
-                "bedroomabvgr",
-                "fullbath",
-                "halfbath",
-                "garagecars",
-            ]
-        ).dropna()
+            # --- Select columns for prediction
+            df_batch = df_inference_raw.filter(
+                [
+                    "neighborhood",
+                    "lotarea",
+                    "bedroomabvgr",
+                    "fullbath",
+                    "halfbath",
+                    "garagecars",
+                ]
+            ).dropna()
 
-        # --- Load model m1 lr artifacts
-        with open("artifacts/m1_lr/model.pkl", "rb") as f:
-            m1_lr = pickle.load(f)
+            # --- Load model m1 lr artifacts
+            with open("artifacts/m1_lr/model.pkl", "rb") as f:
+                m1_lr = pickle.load(f)
 
-        with open("artifacts/m1_lr/ohe.pkl", "rb") as f:
-            m1_lr_ohe = pickle.load(f)
+            with open("artifacts/m1_lr/ohe.pkl", "rb") as f:
+                m1_lr_ohe = pickle.load(f)
 
-        # --- Inference pipeline
-        m1_lr_ohe_cols = m1_lr_ohe.get_feature_names_out()
+            # --- Inference pipeline
+            m1_lr_ohe_cols = m1_lr_ohe.get_feature_names_out()
 
-        X_inference = pd.concat(
-            [
-                df_batch.select_dtypes("number").reset_index(drop=True),
-                pd.DataFrame(
-                    m1_lr_ohe.transform(df_batch[["neighborhood"]]),
-                    columns=m1_lr_ohe_cols,
-                ),
-            ],
-            axis=1,
-        )
+            X_inference = pd.concat(
+                [
+                    df_batch.select_dtypes("number").reset_index(drop=True),
+                    pd.DataFrame(
+                        m1_lr_ohe.transform(df_batch[["neighborhood"]]),
+                        columns=m1_lr_ohe_cols,
+                    ),
+                ],
+                axis=1,
+            )
 
-        # --- Batch inference
-        m1_lr_rt_batch_inference = m1_lr.predict(X_inference)
+            # --- Batch inference
+            m1_lr_rt_batch_inference = m1_lr.predict(X_inference)
 
-        df_batch_union = pd.concat(
-            [
-                df_inference_raw[["id"]],
-                df_batch.assign(price=m1_lr_rt_batch_inference),
-            ],
-            axis=1,
-        )
+            df_batch_union = pd.concat(
+                [
+                    df_inference_raw[["id"]],
+                    df_batch.assign(price=m1_lr_rt_batch_inference),
+                ],
+                axis=1,
+            )
 
-        # --- 3) Download predictions
-        csv = df_batch_union.to_csv().encode("utf-8")
+            # --- 3) Download predictions
+            csv = df_batch_union.to_csv().encode("utf-8")
 
-        st.download_button(
-            "Download predictions",
-            data=csv,
-            file_name="predictions.csv",
-            mime="text/csv",
-        )
+            st.download_button(
+                "Download predictions",
+                data=csv,
+                file_name="predictions.csv",
+                mime="text/csv",
+            )
 
-        # --- 4) Display predictions
-        st.write("Displaying predictions ...")
-        gt_batch_union = (
-            GT(df_batch_union)
-            .tab_header(title="Batch predictions", subtitle="February 2025")
-            .fmt_currency(columns=["price"])
-            # .fmt_number(columns="volume", compact=True)
-        )
+            # --- 4) Display predictions
+            st.write("Displaying predictions ...")
+            gt_batch_union = (
+                GT(df_batch_union)
+                .tab_header(title="Batch predictions", subtitle="February 2025")
+                .fmt_currency(columns=["price"])
+            )
 
-        st.html(gt_batch_union)
+            st.html(gt_batch_union)
 
     else:
         st.write("Upload CSV file")

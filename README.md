@@ -14,7 +14,7 @@
 
 ## Descripción del Proyecto
 
-Este repositorio implementa un **pipeline completo de Machine Learning** para predecir ventas en retail usando técnicas de preparación de datos, entrenamiento de modelos y inferencia en batch.
+Este proyecto consiste en el desarrollo de un producto de datos para el pronóstico de ventas de 1C Company, desplegado como una aplicación web accesible y funcional para usuarios de negocio
 
 ### Caso de uso
 Predecir ventas futuras de productos en diferentes tiendas basándose en datos históricos.

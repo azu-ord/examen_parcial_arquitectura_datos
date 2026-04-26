@@ -3,29 +3,278 @@
 import streamlit as st
 
 def define_styles_app() -> None:
-    """Define styles for the app"""
+    """Define styles for the app."""
     st.markdown(
         """
         <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
         :root {
-            --primary-color: #4a90e2;
-            --secondary-color: #f0f2f6;
-            --electric: #001391;
-            --background-color: #ffffff;
-            --text-color: #333333;
-            --accent-color: #ff6f61;
+            --itam-green: #007A5E;
+            --itam-green-dark: #00664F;
+            --itam-teal: #1B8797;
+            --itam-pink: #E75A8A;
+            --background-color: #FFFFFF;
+            --soft-background: #F7F9FA;
+            --card-background: #FFFFFF;
+            --text-color: #2F3A4A;
+            --muted-text: #6B778C;
+            --border-color: #D9DEE7;
         }
 
-        html, body, [class*="css"]{
-        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-        font-size: 16px;
-        color: var(--text-color);
-        background-color: var(--background-color);
+        html, body, [class*="css"] {
+            font-family: 'Inter', sans-serif;
+            font-size: 16px;
+            color: var(--text-color);
+            background-color: var(--background-color);
         }
+
         .stApp {
-            background-color: var(--secondary-color);
+            background-color: var(--background-color);
+            color: var(--text-color);
+        }
+
+        .block-container {
+            padding-top: 1.5rem;
+            padding-bottom: 3rem;
+            max-width: 1220px;
+        }
+
+        h1 {
+            color: var(--text-color);
+            font-weight: 800;
+            letter-spacing: -0.04em;
+            font-size: 2.7rem;
+            margin-bottom: 0.4rem;
+        }
+
+        h2 {
+            color: var(--text-color);
+            font-weight: 750;
+            letter-spacing: -0.03em;
+            font-size: 1.8rem;
+            margin-top: 1.5rem;
+        }
+
+        h3 {
+            color: var(--text-color);
+            font-weight: 700;
+            letter-spacing: -0.02em;
+        }
+
+        p, label, span, div {
+            color: var(--text-color);
+        }
+
+        .app-topbar {
+            background-color: var(--itam-green);
+            color: #FFFFFF;
+            padding: 0.85rem 1.25rem;
+            border-radius: 0;
+            margin-bottom: 1.75rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .app-topbar-logo {
+            color: #FFFFFF;
+            font-weight: 800;
+            font-size: 1.55rem;
+            letter-spacing: -0.05em;
+        }
+
+        .app-topbar-title {
+            color: #FFFFFF;
+            font-size: 0.95rem;
+            font-weight: 600;
+            opacity: 0.95;
+        }
+
+        .app-title-block {
+            padding-bottom: 1.25rem;
+            margin-bottom: 1.5rem;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .app-title-block h1 {
+            margin-bottom: 0.35rem;
+        }
+
+        .app-subtitle {
+            color: var(--muted-text);
+            font-size: 1rem;
+            line-height: 1.5;
+        }
+
+        .section-card {
+            background-color: var(--card-background);
+            border: 1px solid var(--border-color);
+            border-top: 3px solid var(--itam-green);
+            border-radius: 4px;
+            padding: 1.25rem;
+            margin-bottom: 1.25rem;
+        }
+
+        /* Botones */
+        .stButton > button {
+            background-color: var(--itam-green);
+            color: #FFFFFF;
+            border-radius: 4px;
+            border: none;
+            padding: 0.6rem 1rem;
+            font-weight: 700;
+            letter-spacing: 0.01em;
+            transition: all 0.2s ease;
+        }
+
+        .stButton > button:hover {
+            background-color: var(--itam-green-dark);
+            color: #FFFFFF;
+            border: none;
+        }
+
+        .stButton > button:focus {
+            box-shadow: 0 0 0 3px rgba(0, 122, 94, 0.2);
+            color: #FFFFFF;
+        }
+
+        /* Tabs estilo Canvas/ITAM */
+        div[data-baseweb="tab-list"] {
+            gap: 0.25rem;
+            border-bottom: 1px solid var(--border-color);
+            margin-bottom: 1.5rem;
+        }
+
+        button[data-baseweb="tab"] {
+            color: var(--text-color);
+            font-size: 0.95rem;
+            font-weight: 600;
+            padding: 0.75rem 1rem;
+            border-bottom: 3px solid transparent;
+        }
+
+        button[data-baseweb="tab"]:hover {
+            color: var(--itam-green);
+            background-color: var(--soft-background);
+        }
+
+        button[data-baseweb="tab"][aria-selected="true"] {
+            color: var(--itam-green);
+            border-bottom: 3px solid var(--itam-green);
+        }
+
+        /* Inputs */
+        div[data-baseweb="select"] > div {
+            background-color: var(--card-background);
+            border-radius: 4px;
+            border: 1px solid var(--border-color);
+            box-shadow: none;
+            min-height: 44px;
+        }
+
+        div[data-baseweb="select"] > div:hover {
+            border-color: var(--itam-green);
+        }
+
+        div[data-baseweb="select"] > div:focus-within {
+            border-color: var(--itam-green);
+            box-shadow: 0 0 0 1px var(--itam-green);
+        }
+
+        input {
+            color: var(--text-color);
+        }
+
+        /* Number input */
+        div[data-testid="stNumberInput"] input {
+            border-radius: 4px;
+        }
+
+        /* Metrics */
+        div[data-testid="stMetric"] {
+            background-color: var(--card-background);
+            border: 1px solid var(--border-color);
+            border-top: 3px solid var(--itam-green);
+            border-radius: 4px;
+            padding: 1rem;
+        }
+
+        div[data-testid="stMetricLabel"] {
+            color: var(--muted-text);
+            font-weight: 600;
+        }
+
+        div[data-testid="stMetricValue"] {
+            color: var(--itam-green);
+            font-weight: 800;
+        }
+
+        /* File uploader */
+        div[data-testid="stFileUploader"] section {
+            border: 1px dashed var(--itam-green);
+            border-radius: 4px;
+            background-color: var(--soft-background);
+        }
+
+        /* Dataframes */
+        div[data-testid="stDataFrame"] {
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        /* Expanders */
+        div[data-testid="stExpander"] {
+            background-color: var(--card-background);
+            border-radius: 4px;
+            border: 1px solid var(--border-color);
+        }
+
+        /* Sliders */
+        div[data-testid="stSlider"] {
+            padding-top: 0.25rem;
+            padding-bottom: 0.75rem;
+        }
+
+        /* Mensajes */
+        div[data-testid="stAlert"] {
+            border-radius: 4px;
+            border-left: 4px solid var(--itam-green);
+        }
+
+        #MainMenu {
+            visibility: hidden;
+        }
+
+        footer {
+            visibility: hidden;
+        }
+
+        header {
+            visibility: hidden;
         }
         </style>
         """,
-        unsafe_allow_html=True
+        unsafe_allow_html=True,
+    )
+
+
+def render_itam_header() -> None:
+    """Render ITAM-style header."""
+    st.markdown(
+        """
+        <div class="app-topbar">
+            <div class="app-topbar-logo">ITAM</div>
+            <div class="app-topbar-title">Arquitectura de Datos · Métodos de Gran Escala</div>
+        </div>
+
+        <div class="app-title-block">
+            <h1>Plataforma de Pronóstico de Ventas · 1C Company</h1>
+            <div class="app-subtitle">
+                Aplicación prototipo para consulta de pronósticos de ventas.
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
