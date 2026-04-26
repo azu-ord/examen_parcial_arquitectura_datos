@@ -10,6 +10,8 @@ import streamlit as st
 import pandas as pd
 from great_tables import GT
 
+from config import define_styles_app
+
 # --- setup
 NEIGHBORHOODS = [
     "Blmngtn",
@@ -45,6 +47,13 @@ df_predictions_by_neighborhood = pd.read_parquet(
 )
 
 ################################# App #################################
+st.set_page_config(
+    page_title="ITAM - MGE - Predict Future Sales - Arquitectura de Datos",
+    layout="wide"
+)
+
+define_styles_app()
+
 st.title("House Price Prediction App")
 
 tab1, tab2, tab3 = st.tabs(
