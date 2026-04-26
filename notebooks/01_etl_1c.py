@@ -1,22 +1,32 @@
-#!/usr/bin/env python
-# coding: utf-8
+# ---
+# jupyter:
+#   jupytext:
+#     text_representation:
+#       extension: .py
+#       format_name: percent
+#       format_version: '1.3'
+#       jupytext_version: 1.19.1
+#   kernelspec:
+#     display_name: Python 3 (ipykernel)
+#     language: python
+#     name: python3
+# ---
 
+# %% [markdown]
 # # ETL — 1C Company Forecast
-# 
-# 
+#
+#
 # ## Arquitectura: Bronze → Silver → Gold (Medallion Architecture)
-# 
-# 
+#
+#
 
+# %%
+# %pip install -r ../requirements.txt -q
 
-
-#get_ipython().run_line_magic('pip', 'install -r ../requirements.txt -q')
-
-
+# %% [markdown]
 # ## 0. Configuración y librerías
 
-
-
+# %%
 import yaml
 import boto3
 import pandas as pd
@@ -43,20 +53,17 @@ print(f"  Bronze : {BRONZE_PATH}")
 print(f"  Silver : {SILVER_PATH}")
 print(f"  Gold   : {GOLD_PATH}")
 
-
+# %% [markdown]
 # ## 1. Extract 
-# 
-# 
+#
+#
 
-
-
+# %%
 import os
 os.chdir("..")   
 print(os.getcwd())  
 
-
-
-
+# %%
 df_sales_raw        = pd.read_csv(RAW["sales_train"])
 df_items_raw        = pd.read_csv(RAW["items"])
 df_categories_raw   = pd.read_csv(RAW["item_categories"])
@@ -70,60 +77,46 @@ print(f"  item_categories : {df_categories_raw.shape}")
 print(f"  shops           : {df_shops_raw.shape}")
 print(f"  test            : {df_test_raw.shape}")
 
-
+# %% [markdown]
 # ### Exploración de sales_train
 
-
-
+# %%
 df_sales_raw.head(5)
 
-
-
-
+# %%
 df_sales_raw.dtypes
 
-
-
-
+# %%
 # Comportamiento de target
 print("item_cnt_day — estadísticas:")
 print(df_sales_raw["item_cnt_day"].describe())
 print(f"\n Valores negativos: {(df_sales_raw['item_cnt_day'] < 0).sum():,}")
 
-
-
-
+# %%
 df_shops_raw.head()
 
-
-
-
+# %%
 df_items_raw.head()
 
-
-
-
+# %%
 df_categories_raw.head()
 
-
+# %% [markdown]
 # ## 2. Bronze — Datos crudos a S3
-# 
+#
 # Subimos los datos sin transformar a la capa Bronze.
 # Usamos Parquet 
-# 
+#
 # `mode="overwrite"` para garantizar idempotencia
 
-
-
+# %%
 # Crear bases de datos en Glue si no existen
 wr.catalog.create_database(name=BRONZE_DB, exist_ok=True)
 wr.catalog.create_database(name=SILVER_DB, exist_ok=True)
 wr.catalog.create_database(name=GOLD_DB,   exist_ok=True)
 print("Bases de datos Glue creadas")
 
-
-
-
+# %%
 def load_bronze(df: pd.DataFrame, table_name: str) -> None:
     """Sube un DataFrame a la capa Bronze en S3 y registra en Glue.
 
@@ -152,13 +145,13 @@ del df_shops_raw
 load_bronze(df_test_raw,       "test")
 del df_test_raw 
 
-
+# %% [markdown]
 # ## 3. Silver
 
+# %% [markdown]
 # ### 3.a shops — Tabla de dimensión de tiendas
 
-
-
+# %%
 df_shops_raw = wr.athena.read_sql_query(
     f"SELECT * FROM {BRONZE_DB}.shops",
     database=BRONZE_DB, ctas_approach=False,
@@ -178,13 +171,12 @@ assert df_shops_silver["shop_id"].nunique() == len(df_shops_silver),   "shop_id 
 print(f"✓ shops silver: {len(df_shops_silver)} tiendas")
 del df_shops_raw
 
-
+# %% [markdown]
 # ### 3.b item_categories — Categorías de productos
-# 
+#
 # - Crea una nueva columna con la categoría general.
 
-
-
+# %%
 df_categories_raw = wr.athena.read_sql_query(
     f"SELECT * FROM {BRONZE_DB}.item_categories",
     database=BRONZE_DB, ctas_approach=False,
@@ -209,14 +201,13 @@ assert df_categories_silver["item_category_id"].nunique() == len(df_categories_s
 print(f"✓ item_categories silver: {len(df_categories_silver)} categorías | {df_categories_silver['general_category'].nunique()} categorías generales")
 del df_categories_raw
 
-
+# %% [markdown]
 # ### 3.c items — Catálogo de productos
-# 
+#
 # - Hace un join con items_categorías para incluir la columna general_category
-# 
+#
 
-
-
+# %%
 df_items_raw = wr.athena.read_sql_query(
     f"SELECT * FROM {BRONZE_DB}.items",
     database=BRONZE_DB, ctas_approach=False,
@@ -243,16 +234,15 @@ assert df_items_silver["item_category_name"].notna().all(),         "join con ca
 print(f"✓ items silver: {len(df_items_silver):,} productos | {df_items_silver['item_category_id'].nunique()} categorías")
 del df_items_raw
 
-
+# %% [markdown]
 # ### 3.d sales_train 
-# 
+#
 # - Ajustar formato de fecha la columna date
 # - Agregar columnas year y month para particionamiento
 # - Filtra precios negativos
 # - Conserva `item_cnt_day` negativos (devoluciones)
 
-
-
+# %%
 df_sales_raw = wr.athena.read_sql_query(
     f"SELECT * FROM {BRONZE_DB}.sales_train",
     database=BRONZE_DB, ctas_approach=False,
@@ -292,10 +282,10 @@ print(f"  Tiendas: {df_sales_silver['shop_id'].nunique()} | Productos: {df_sales
 del df_sales_raw
 
 
+# %% [markdown]
 # ### Load Silver a S3
 
-
-
+# %% editable=true slideshow={"slide_type": ""}
 def load_silver(df: pd.DataFrame, table_name: str, partition_cols: list = None) -> None:
     mode = "overwrite_partitions" if partition_cols else "overwrite"
     wr.s3.to_parquet(
@@ -323,22 +313,19 @@ del df_items_silver
 load_silver(df_sales_silver,      "sales_train", partition_cols=["year", "month"])
 del df_sales_silver
 
-
+# %% [markdown]
 # ## 4. Gold - Ventas mensuales
-# 
+#
 # - Información mensual
 # - Target item_cnt_month=sum (item_cnt por mes)
 
-
-
+# %%
 # Idempotencia
 wr.catalog.delete_table_if_exists(database=GOLD_DB, table="sales_monthly")
 wr.s3.delete_objects(f"{GOLD_PATH}/sales_monthly/") 
 wr.catalog.create_database(name=GOLD_DB, exist_ok=True)
 
-
-
-
+# %%
 QUERY_GOLD_SALES = f"""
 CREATE TABLE {GOLD_DB}.sales_monthly
 WITH (
@@ -370,9 +357,7 @@ wr.athena.read_sql_query(
 )
 print(f"✓ Gold/sales_monthly creada")
 
-
-
-
+# %%
 # Verificación de creación de Gold
 
 df_gold_sample = wr.athena.read_sql_query(
@@ -382,9 +367,7 @@ df_gold_sample = wr.athena.read_sql_query(
 )
 df_gold_sample
 
-
-
-
+# %%
 # Verificación meses 
 
 df_check = wr.athena.read_sql_query(
@@ -393,4 +376,3 @@ df_check = wr.athena.read_sql_query(
 )
 assert df_check["meses"].iloc[0] == 34, "Gold no tiene los 34 meses esperados"
 print(f"✓ Gold validada: {df_check['meses'].iloc[0]} meses presentes")
-
