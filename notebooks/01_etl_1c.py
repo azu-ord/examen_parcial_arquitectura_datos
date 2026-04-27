@@ -26,7 +26,23 @@
 # %% [markdown]
 # ## 0. Configuración y librerías
 
+# %% [markdown]
+# ### Descarga de archivos Kaggle
+#
+# En terminal:
+#
+# ```bash
+# # Token Kaggle
+# export KAGGLE_API_TOKEN=KGAT_xxxxxxxxxxxxxxxx
+#
+# # Descarga de archivos
+# pip install kaggle -q
+# kaggle datasets download -d ndarshan2797/english-converted-datasets -p data/raw/ --unzip
+#
+# ```
+
 # %%
+# Configuración
 import yaml
 import boto3
 import pandas as pd
