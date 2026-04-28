@@ -5,6 +5,8 @@ Version 0.0.0
 """
 
 from io import StringIO
+from datetime import date
+from dateutil.relativedelta import relativedelta
 import pickle
 import streamlit as st
 import pandas as pd
@@ -13,33 +15,10 @@ from great_tables import GT
 from config import define_styles_app, render_itam_header
 
 # --- setup
-NEIGHBORHOODS = [
-    "Blmngtn",
-    "Blueste",
-    "BrDale",
-    "BrkSide",
-    "ClearCr",
-    "CollgCr",
-    "Crawfor",
-    "Edwards",
-    "Gilbert",
-    "IDOTRR",
-    "MeadowV",
-    "Mitchel",
-    "NAmes",
-    "NPkVill",
-    "NWAmes",
-    "NoRidge",
-    "NridgHt",
-    "OldTown",
-    "SWISU",
-    "Sawyer",
-    "SawyerW",
-    "Somerst",
-    "StoneBr",
-    "Timber",
-    "Veenker",
-]
+CATEGORIES = ["c1", "c2", "c3"]
+
+PRODUCTS = ["p1", "p2", "p3"]
+
 
 # --- Read data
 df_predictions_by_neighborhood = pd.read_parquet(
@@ -66,74 +45,36 @@ tab1, tab2, tab3, tab4, tab5 = st.tabs(
 )
 
 # ── Tab 1: Pronóstico Puntual ─────────────────────────────────────────────────
-# VP Planeación / Líder BI: filtrar y ver proyección en segundos
+# VP Planeación / Líder BI: filtrar por categoría/producto y ver proyección en segundos
 with tab1:
     st.header("Pronóstico Puntual")
 
-    subtab_naive, subtab_lr = st.tabs(["Modelo Naive", "Modelo LR"])
+    col_filters, col_result = st.columns([1, 2])
 
-    with subtab_naive:
-        st.subheader("Predicción por vecindario (Naive)")
-        selected_neighborhood = st.selectbox(
-            label="Neighborhood",
-            options=NEIGHBORHOODS,
+    with col_filters:
+        st.subheader("Filtros")
+        selected_category = st.selectbox(
+            label="Categoría",
+            options=CATEGORIES,
             index=0,
-            placeholder="Select a neighborhood",
-            key="neighborhood_tab1",
+            key="category_tab1",
         )
-        estimated_price = float(
-            df_predictions_by_neighborhood.query(
-                "neighborhood == @selected_neighborhood"
-            )["price"].values[0]
-        )
-        st.metric("Estimated Price", f"$ {estimated_price}")
-
-    with subtab_lr:
-        st.subheader("Predicción en tiempo real (LR)")
-        neighborhood = st.selectbox(
-            label="Neighborhood",
-            options=NEIGHBORHOODS,
+        selected_product = st.selectbox(
+            label="Producto",
+            options=PRODUCTS,
             index=0,
-            placeholder="Select a neighborhood",
-            key="neighborhood_tab1_lr",
-        )
-        lotarea = st.number_input("Lot Area", format="%f", value=9600.0, step=1.0)
-        bedrooms = st.number_input("Bedrooms", format="%f", step=1.0, value=1.0)
-        fullbath = st.number_input("Full Baths", format="%f", step=1.0, value=1.0)
-        halfbath = st.number_input("Half Baths", format="%f", step=1.0, value=0.0)
-        garagecars = st.number_input("Garage Cars", format="%f", step=1.0, value=0.0)
-
-        user_entry = pd.DataFrame(
-            [
-                {
-                    "neighborhood": neighborhood,
-                    "lotarea": lotarea,
-                    "bedroomabvgr": bedrooms,
-                    "fullbath": fullbath,
-                    "halfbath": halfbath,
-                    "garagecars": garagecars,
-                }
-            ]
+            key="product_tab1",
         )
 
-        with open("artifacts/m1_lr/model.pkl", "rb") as f:
-            m1_lr = pickle.load(f)
-        with open("artifacts/m1_lr/ohe.pkl", "rb") as f:
-            m1_lr_ohe = pickle.load(f)
+    with col_result:
+        forecast_month = date.today() + relativedelta(months=1)
+        forecast_label = forecast_month.strftime("%B %Y").capitalize()
+        st.subheader(f"Pronóstico — {forecast_label}")
+        # TODO: conectar a parquet/BD con predicciones por categoría y producto
+        estimated_demand: float = 100.0
+        st.metric("Demanda Estimada (unidades)", f"{estimated_demand:,.0f}")
+        st.caption(f"Categoría: {selected_category} · Producto: {selected_product}")
 
-        m1_lr_ohe_cols = m1_lr_ohe.get_feature_names_out(["neighborhood"])
-        X_user_entry = pd.concat(
-            [
-                user_entry.select_dtypes("number").reset_index(drop=True),
-                pd.DataFrame(
-                    m1_lr_ohe.transform(user_entry[["neighborhood"]]),
-                    columns=m1_lr_ohe_cols,
-                ),
-            ],
-            axis=1,
-        )
-        m1_lr_rt_inference = m1_lr.predict(X_user_entry)[0]
-        st.metric("Estimated Price", f"$ {m1_lr_rt_inference}")
 
 # ── Tab 2: Pronóstico Batch ───────────────────────────────────────────────────
 # Director de Finanzas: generar archivo con pronósticos de todo el catálogo
@@ -228,7 +169,7 @@ with tab3:
         producto = st.text_input("Producto o grupo de producto")
         neighborhood_fb = st.selectbox(
             "Vecindario / Segmento",
-            options=NEIGHBORHOODS,
+            options=PRODUCTS,  # TODO: cargar dinámicamente desde base de datos o parquet con productos/grupos
             key="neighborhood_feedback",
         )
         observacion = st.text_area("Observación")
