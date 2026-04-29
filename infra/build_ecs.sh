@@ -1,5 +1,9 @@
 #!/bin/bash
 # Build and push Docker image for ECS Fargate app
+# Ejecutar desde la raíz del proyecto: bash infra/build_ecs.sh
+
+# Moverse a la raíz del proyecto (un nivel arriba de infra/)
+cd "$(dirname "$0")/.." || exit 1
 
 # Paso 1: Crear el repositorio ECR
 aws ecr create-repository \

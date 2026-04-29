@@ -302,6 +302,10 @@ Resources:
               Value: s3://itam-1c-forecast-daniel/athena-results/
             - Name: SECRET_NAME
               Value: itam/rds/1c-forecast/credentials
+            - Name: DB_HOST_PRIMARY
+              Value: itam-forecast-150215480648.c63uaymyow80.us-east-1.rds.amazonaws.com
+            - Name: DB_HOST_REPLICA
+              Value: itam-forecast-replica-150215480648.c63uaymyow80.us-east-1.rds.amazonaws.com
           LogConfiguration:
             LogDriver: awslogs
             Options:
