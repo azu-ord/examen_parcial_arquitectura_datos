@@ -332,7 +332,6 @@ Apagar RDS y ECS cuando el POC no esté en demostración activa reduce el costo 
 
 | | |
 |---|---|
-
 | **Configuración desde AWS** | Apoyo en la estructuración del `config.yaml` para centralizar parámetros del proyecto (bucket, rutas S3, Glue, validaciones)|
 | **Lectura de Silver desde Athena** | Consulta sobre cómo leer la capa Silver directamente desde Athena usando `awswrangler` por la limitación de espacio en disco en SageMaker Studio. |
 | **Features de media móvil y lags** | Consulta sobre el uso de `rolling` (medias móviles) con `shift(1)` para evitar data leakage|
