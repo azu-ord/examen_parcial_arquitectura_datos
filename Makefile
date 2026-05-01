@@ -4,10 +4,11 @@ APP_IMAGE := future-sales:latest
 ECR_REGION := us-east-1
 CODE_PATHS := main.py frontend
 
-.PHONY: help shell run docker-build docker-run auth create-ecr-repo deploy-fargate run-test format-black format-black-check format-black-list format-ruff format-ruff-check
+.PHONY: help install shell run docker-build docker-run auth create-ecr-repo deploy-fargate run-test format-black format-black-check format-black-list format-ruff format-ruff-check
 
 help:
 	@echo "Comandos disponibles:"
+	@echo "  make install           - Instala dependencias en el entorno virtual"
 	@echo "  make shell             - Abre una shell con .venv activado"
 	@echo "  make run               - Ejecuta la app de Streamlit en local"
 	@echo "  make docker-build      - Construye la imagen Docker"
@@ -22,13 +23,19 @@ help:
 	@echo "  make format-ruff       - Formatea con ruff"
 	@echo "  make format-ruff-check - Verifica formato con ruff"
 
+install:
+	@echo "Creando entorno virtual con Python 3.11..."
+	uv venv --python 3.11 --clear
+	@echo "Instalando dependencias de la app..."
+	uv pip install -r requirements-app.txt
+
 shell:
 	@echo "Abriendo shell con entorno virtual activado..."
 	@. .venv/bin/activate && exec $$SHELL
 
 run:
 	@echo "Iniciando la aplicación Streamlit..."
-	uv run streamlit run frontend/app.py
+	.venv/bin/streamlit run frontend/app.py
 
 # docker build
 docker-build:
