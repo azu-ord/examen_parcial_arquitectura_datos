@@ -204,6 +204,24 @@ def insert_flagged(shop_id: int, item_id: int, reason: str) -> None:
         )
 
 
+# ── Navegación ─────────────────────────────────────────────────────────────────
+PAGES = {
+    "CONSULTA": [
+        ("📈", "Pronóstico Puntual", "puntual"),
+        ("📦", "Pronóstico Batch",   "batch"),
+    ],
+    "ANÁLISIS": [
+        ("📊", "Evaluación de modelos", "evaluacion"),
+    ],
+    "OPERACIONES": [
+        ("💬", "Feedback negocio",    "feedback"),
+        ("🛠️", "Productos Problema", "problemas"),
+    ],
+}
+
+if "page" not in st.session_state:
+    st.session_state.page = "puntual"
+
 # ── App ────────────────────────────────────────────────────────────────────────
 st.set_page_config(
     page_title="ITAM — Pronóstico de Ventas · 1C Company",
@@ -213,19 +231,44 @@ st.set_page_config(
 define_styles_app()
 render_itam_header()
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs([
-    "📈 Pronóstico Puntual",
-    "📦 Pronóstico Batch",
-    "💬 Feedback negocio",
-    "🛠️ Productos Problema",
-    "📊 Evaluación de modelos",
-])
+# ── Sidebar ────────────────────────────────────────────────────────────────────
+with st.sidebar:
+    st.markdown('<div class="sidebar-brand">1C Forecast App</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="sidebar-brand-sub">Producto de datos · MLOps · ECS Fargate</div>',
+        unsafe_allow_html=True,
+    )
+    st.markdown('<hr class="sidebar-divider">', unsafe_allow_html=True)
+
+    for section, items in PAGES.items():
+        st.markdown(f'<p class="nav-section-label">{section}</p>', unsafe_allow_html=True)
+        for icon, label, key in items:
+            is_active = st.session_state.page == key
+            if st.button(
+                f"{icon}  {label}",
+                key=f"nav_{key}",
+                use_container_width=True,
+                type="primary" if is_active else "secondary",
+            ):
+                st.session_state.page = key
+                st.rerun()
+
+    st.markdown('<hr class="sidebar-divider">', unsafe_allow_html=True)
+    st.markdown(
+        f'<div class="sidebar-footer">'
+        f"Streamlit · ECS Fargate<br>RDS PostgreSQL · Athena<br>"
+        f"Modelo {MODEL_VERSION}"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+page = st.session_state.page
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Tab 1 — Pronóstico Puntual
+# Página: Pronóstico Puntual
 # ══════════════════════════════════════════════════════════════════════════════
-with tab1:
+if page == "puntual":
     st.header("Pronóstico Puntual")
     st.caption(f"Demanda estimada para **{FORECAST_LABEL}** · Modelo {MODEL_VERSION}")
 
@@ -282,9 +325,9 @@ with tab1:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Tab 2 — Pronóstico Batch
+# Página: Pronóstico Batch
 # ══════════════════════════════════════════════════════════════════════════════
-with tab2:
+elif page == "batch":
     st.header("Pronóstico Batch")
     st.caption("Consulta pronósticos para múltiples pares tienda-producto a la vez.")
 
@@ -361,9 +404,9 @@ with tab2:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Tab 3 — Feedback negocio
+# Página: Feedback negocio
 # ══════════════════════════════════════════════════════════════════════════════
-with tab3:
+elif page == "feedback":
     st.header("Feedback negocio")
     st.caption("Captura observaciones sobre pronósticos que no parecen correctos.")
 
@@ -413,9 +456,9 @@ with tab3:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Tab 4 — Productos Problema
+# Página: Productos Problema
 # ══════════════════════════════════════════════════════════════════════════════
-with tab4:
+elif page == "problemas":
     st.header("Productos Problema")
     st.caption("Productos marcados por el equipo de negocio como problemáticos.")
 
@@ -442,9 +485,9 @@ with tab4:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Tab 5 — Evaluación de modelos
+# Página: Evaluación de modelos
 # ══════════════════════════════════════════════════════════════════════════════
-with tab5:
+elif page == "evaluacion":
     st.header("Evaluación de modelos")
     st.caption(f"Métricas sobre mes de evaluación (mes 33) · Modelo {MODEL_VERSION}")
 
