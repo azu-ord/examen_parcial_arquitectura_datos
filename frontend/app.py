@@ -13,6 +13,7 @@ import streamlit as st
 from sqlalchemy import create_engine, text, insert
 from sqlalchemy.orm import Session
 
+import plotly.graph_objects as go
 from config import define_styles_app, render_itam_header
 
 # ── Logging ────────────────────────────────────────────────────────────────────
@@ -120,6 +121,21 @@ def load_shops_by_product(item_id: int) -> pd.DataFrame:
 
 
 @st.cache_data(ttl=3600)
+def load_sales_history(shop_id: int, item_id: int) -> pd.DataFrame:
+    """Ventas reales meses 22–33 para el gráfico de línea de tiempo."""
+    return pd.read_sql(
+        """
+        SELECT date_block_num, item_cnt_month
+        FROM   sales_history
+        WHERE  shop_id = %(shop)s AND item_id = %(item)s
+        ORDER  BY date_block_num
+        """,
+        get_read_engine(),
+        params={"shop": int(shop_id), "item": int(item_id)},
+    )
+
+
+@st.cache_data(ttl=3600)
 def load_forecast(shop_id: int, item_id: int) -> pd.DataFrame:
     return pd.read_sql(
         "SELECT forecast_qty, forecast_ic_lo, forecast_ic_hi, model_version "
@@ -221,6 +237,94 @@ def insert_flagged(shop_id: int, item_id: int, reason: str) -> None:
             """),
             {"shop": shop_id, "item": item_id, "reason": reason},
         )
+
+
+# ── Gráfico de línea de tiempo ─────────────────────────────────────────────────
+def build_forecast_chart(df_history: pd.DataFrame, df_fc: pd.DataFrame) -> go.Figure:
+    """Línea de tiempo: ventas históricas (22-33) + forecast (34) con IC."""
+
+    ITAM_GREEN      = "#007A5E"
+    ITAM_GREEN_FILL = "rgba(0,122,94,0.12)"
+    GREY            = "#6B778C"
+
+    fig = go.Figure()
+
+    if not df_history.empty:
+        hist = df_history[df_history["date_block_num"] < 33]
+        eval_row = df_history[df_history["date_block_num"] == 33]
+
+        # Ventas históricas (meses 22-32)
+        fig.add_trace(go.Scatter(
+            x    = hist["date_block_num"],
+            y    = hist["item_cnt_month"],
+            mode = "lines+markers",
+            name = "Ventas reales",
+            line = dict(color=ITAM_GREEN, width=2),
+            marker = dict(size=5),
+        ))
+
+        # Punto real mes 33 (eval)
+        if not eval_row.empty:
+            fig.add_trace(go.Scatter(
+                x    = eval_row["date_block_num"],
+                y    = eval_row["item_cnt_month"],
+                mode = "markers",
+                name = "Real (eval)",
+                marker = dict(color=ITAM_GREEN, size=10, symbol="circle"),
+            ))
+
+    if not df_fc.empty:
+        row = df_fc.iloc[0]
+        x_fc = [33, 34] if not df_history.empty and not eval_row.empty else [34]
+        y_fc = [float(eval_row["item_cnt_month"].iloc[0]), float(row["forecast_qty"])] \
+               if not df_history.empty and not eval_row.empty else [float(row["forecast_qty"])]
+
+        # Línea punteada hacia forecast
+        fig.add_trace(go.Scatter(
+            x    = x_fc,
+            y    = y_fc,
+            mode = "lines",
+            name = "Forecast",
+            line = dict(color=GREY, width=2, dash="dot"),
+            showlegend=False,
+        ))
+
+        # Punto forecast mes 34 con IC
+        fig.add_trace(go.Scatter(
+            x          = [34, 34, 34],
+            y          = [float(row["forecast_ic_hi"]), float(row["forecast_qty"]), float(row["forecast_ic_lo"])],
+            mode       = "markers",
+            name       = f"Forecast: {row['forecast_qty']:.1f} uds",
+            marker     = dict(
+                color  = [ITAM_GREEN_FILL, GREY, ITAM_GREEN_FILL],
+                size   = [8, 12, 8],
+                symbol = ["circle", "diamond", "circle"],
+                line   = dict(color=GREY, width=1),
+            ),
+        ))
+
+        # Banda de IC
+        fig.add_shape(type="rect",
+            x0=33.85, x1=34.15,
+            y0=float(row["forecast_ic_lo"]), y1=float(row["forecast_ic_hi"]),
+            fillcolor=ITAM_GREEN_FILL, line_width=0,
+        )
+
+    fig.update_layout(
+        height      = 280,
+        margin      = dict(l=0, r=0, t=10, b=0),
+        paper_bgcolor = "white",
+        plot_bgcolor  = "white",
+        legend      = dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+        xaxis       = dict(
+            title     = "Mes",
+            tickmode  = "linear",
+            dtick     = 1,
+            gridcolor = "#F0F0F0",
+        ),
+        yaxis       = dict(title="Unidades", gridcolor="#F0F0F0", rangemode="tozero"),
+    )
+    return fig
 
 
 # ── Navegación ─────────────────────────────────────────────────────────────────
@@ -370,6 +474,18 @@ if page == "puntual":
                     """,
                     unsafe_allow_html=True,
                 )
+
+            # ── Gráfico de línea de tiempo ──────────────────────────────
+            st.markdown("---")
+            st.markdown(
+                '<p style="color:var(--muted-text);font-size:0.68rem;font-weight:700;'
+                'letter-spacing:0.09em;text-transform:uppercase;margin-bottom:0.5rem;">'
+                'Tendencia — Últimos 12 meses + Forecast</p>',
+                unsafe_allow_html=True,
+            )
+            df_hist = load_sales_history(selected_shop_id, selected_prod_id)
+            fig = build_forecast_chart(df_hist, df_fc)
+            st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
 
 # ══════════════════════════════════════════════════════════════════════════════
