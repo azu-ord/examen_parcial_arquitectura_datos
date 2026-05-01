@@ -368,7 +368,7 @@ def build_forecast_chart(df_history: pd.DataFrame, df_fc: pd.DataFrame) -> go.Fi
             x          = [BLOCK_FC, BLOCK_FC, BLOCK_FC],
             y          = [float(row["forecast_ic_hi"]), float(row["forecast_qty"]), float(row["forecast_ic_lo"])],
             mode       = "markers",
-            name       = f"Forecast {block_to_label(BLOCK_FC)}: {row['forecast_qty']:.1f} uds",
+            name       = f"Forecast {block_to_label(BLOCK_FC)}: {row['forecast_qty']:.2f} uds",
             marker     = dict(
                 color  = [ITAM_GREEN_FILL, GREY, ITAM_GREEN_FILL],
                 size   = [8, 12, 8],
@@ -505,10 +505,11 @@ if page == "puntual":
         else:
             if selected_shop_id is None:
                 # ── Vista agregada: suma de todas las tiendas ───────────
-                total_fc  = float(df_stores["forecast"].sum())
-                total_lo  = float(df_stores["ic_min"].sum())
-                total_hi  = float(df_stores["ic_max"].sum())
+                total_fc   = float(df_stores["forecast"].sum())
+                total_lo   = float(df_stores["ic_min"].sum())
+                total_hi   = float(df_stores["ic_max"].sum())
                 num_tiendas = len(df_stores)
+                avg_fc     = total_fc / num_tiendas if num_tiendas else 0.0
 
                 card_fc, card_detail = st.columns(2)
 
@@ -517,17 +518,21 @@ if page == "puntual":
                         f"""
                         <div class="forecast-card">
                             <div class="forecast-card-label">Todas las tiendas · {FORECAST_LABEL}</div>
-                            <div class="forecast-card-value">{total_fc:.0f}</div>
-                            <div class="forecast-card-unit">unidades estimadas (suma {num_tiendas} tiendas)</div>
+                            <div class="forecast-card-value">{total_fc:.2f}</div>
+                            <div class="forecast-card-unit">unidades totales · {num_tiendas} tiendas</div>
                             <div class="forecast-card-ic">
                                 <div>
                                     <span class="ic-label">Mín IC</span>
-                                    <span class="ic-value">{total_lo:.0f}</span>
+                                    <span class="ic-value">{total_lo:.2f}</span>
                                 </div>
                                 <div>
                                     <span class="ic-label">Máx IC</span>
-                                    <span class="ic-value">{total_hi:.0f}</span>
+                                    <span class="ic-value">{total_hi:.2f}</span>
                                 </div>
+                            </div>
+                            <div style="border-top:1px solid var(--border-color);margin-top:0.9rem;padding-top:0.75rem;display:flex;justify-content:space-between;align-items:baseline;">
+                                <span style="color:var(--muted-text);font-size:0.72rem;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;">Promedio / tienda</span>
+                                <span style="color:var(--text-color);font-size:1.15rem;font-weight:700;">{avg_fc:.2f} uds</span>
                             </div>
                         </div>
                         """,
@@ -594,16 +599,16 @@ if page == "puntual":
                         f"""
                         <div class="forecast-card">
                             <div class="forecast-card-label">Unidades Forecast · {FORECAST_LABEL}</div>
-                            <div class="forecast-card-value">{row['forecast_qty']:.0f}</div>
+                            <div class="forecast-card-value">{row['forecast_qty']:.2f}</div>
                             <div class="forecast-card-unit">unidades estimadas</div>
                             <div class="forecast-card-ic">
                                 <div>
                                     <span class="ic-label">Mín IC</span>
-                                    <span class="ic-value">{row['forecast_ic_lo']:.0f}</span>
+                                    <span class="ic-value">{row['forecast_ic_lo']:.2f}</span>
                                 </div>
                                 <div>
                                     <span class="ic-label">Máx IC</span>
-                                    <span class="ic-value">{row['forecast_ic_hi']:.0f}</span>
+                                    <span class="ic-value">{row['forecast_ic_hi']:.2f}</span>
                                 </div>
                             </div>
                         </div>
