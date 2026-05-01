@@ -266,6 +266,127 @@ def load_flagged_products() -> pd.DataFrame:
     )
 
 
+@st.cache_data(ttl=3600)
+def load_shops_by_category(category_id: int) -> pd.DataFrame:
+    """Tiendas con al menos un forecast en la categoría dada."""
+    return pd.read_sql(
+        """
+        SELECT DISTINCT s.shop_id, s.shop_name
+        FROM   shops s
+        JOIN   forecasts f      ON s.shop_id  = f.shop_id
+        JOIN   product_catalog p ON f.item_id  = p.item_id
+        WHERE  p.item_category_id = %(cat)s
+        ORDER  BY s.shop_name
+        """,
+        get_read_engine(),
+        params={"cat": int(category_id)},
+    )
+
+
+@st.cache_data(ttl=3600)
+def load_forecast_aggregate(category_id=None, shop_id=None) -> pd.DataFrame:
+    """Suma de forecasts filtrada por categoría y/o tienda. None = todos."""
+    conds, params = [], {}
+    if category_id is not None:
+        conds.append("p.item_category_id = %(cat)s")
+        params["cat"] = int(category_id)
+    if shop_id is not None:
+        conds.append("f.shop_id = %(shop)s")
+        params["shop"] = int(shop_id)
+    where = ("WHERE " + " AND ".join(conds)) if conds else ""
+    return pd.read_sql(
+        f"""
+        SELECT ROUND(SUM(f.forecast_qty)::numeric,    2) AS forecast_qty,
+               ROUND(SUM(f.forecast_ic_lo)::numeric,  2) AS forecast_ic_lo,
+               ROUND(SUM(f.forecast_ic_hi)::numeric,  2) AS forecast_ic_hi,
+               COUNT(DISTINCT f.item_id)                  AS n_productos,
+               COUNT(DISTINCT f.shop_id)                  AS n_tiendas
+        FROM   forecasts f
+        JOIN   product_catalog p ON f.item_id = p.item_id
+        {where}
+        """,
+        get_read_engine(), params=params,
+    )
+
+
+@st.cache_data(ttl=3600)
+def load_sales_history_aggregate(category_id=None, shop_id=None) -> pd.DataFrame:
+    """Suma de ventas históricas por mes, filtrada por categoría y/o tienda."""
+    conds, params = [], {}
+    if category_id is not None:
+        conds.append("p.item_category_id = %(cat)s")
+        params["cat"] = int(category_id)
+    if shop_id is not None:
+        conds.append("sh.shop_id = %(shop)s")
+        params["shop"] = int(shop_id)
+    where  = ("WHERE " + " AND ".join(conds)) if conds else ""
+    join   = "JOIN product_catalog p ON sh.item_id = p.item_id" if category_id is not None \
+             else "LEFT JOIN product_catalog p ON sh.item_id = p.item_id"
+    return pd.read_sql(
+        f"""
+        SELECT sh.date_block_num,
+               SUM(sh.item_cnt_month) AS item_cnt_month
+        FROM   sales_history sh
+        {join}
+        {where}
+        GROUP  BY sh.date_block_num
+        ORDER  BY sh.date_block_num
+        """,
+        get_read_engine(), params=params,
+    )
+
+
+@st.cache_data(ttl=3600)
+def load_breakdown_by_category(shop_id=None) -> pd.DataFrame:
+    """Forecast agregado por categoría (optionalmente para una tienda)."""
+    conds, params = [], {}
+    if shop_id is not None:
+        conds.append("f.shop_id = %(shop)s")
+        params["shop"] = int(shop_id)
+    where = ("WHERE " + " AND ".join(conds)) if conds else ""
+    return pd.read_sql(
+        f"""
+        SELECT p.item_category_name                       AS categoria,
+               ROUND(SUM(f.forecast_qty)::numeric, 2)    AS forecast,
+               COUNT(DISTINCT f.item_id)                  AS productos,
+               COUNT(DISTINCT f.shop_id)                  AS tiendas
+        FROM   forecasts f
+        JOIN   product_catalog p ON f.item_id = p.item_id
+        {where}
+        GROUP  BY p.item_category_name
+        ORDER  BY forecast DESC
+        """,
+        get_read_engine(), params=params,
+    )
+
+
+@st.cache_data(ttl=3600)
+def load_breakdown_by_store_for_category(category_id=None, shop_id=None) -> pd.DataFrame:
+    """Forecast agregado por tienda (para una categoría dada)."""
+    conds, params = [], {}
+    if category_id is not None:
+        conds.append("p.item_category_id = %(cat)s")
+        params["cat"] = int(category_id)
+    if shop_id is not None:
+        conds.append("f.shop_id = %(shop)s")
+        params["shop"] = int(shop_id)
+    where = ("WHERE " + " AND ".join(conds)) if conds else ""
+    return pd.read_sql(
+        f"""
+        SELECT s.shop_name                                AS tienda,
+               ROUND(SUM(f.forecast_qty)::numeric, 2)    AS forecast,
+               COUNT(DISTINCT f.item_id)                  AS productos
+        FROM   forecasts f
+        JOIN   shops           s ON f.shop_id  = s.shop_id
+        JOIN   product_catalog p ON f.item_id  = p.item_id
+        {where}
+        GROUP  BY s.shop_name
+        ORDER  BY forecast DESC
+        """,
+        get_read_engine(), params=params,
+    )
+
+
 def insert_feedback(shop_id: int, item_id: int,
                     user_email: str, comment: str) -> None:
     with get_write_engine().begin() as conn:
@@ -288,6 +409,53 @@ def insert_flagged(shop_id: int, item_id: int, reason: str) -> None:
             """),
             {"shop": shop_id, "item": item_id, "reason": reason},
         )
+
+
+# ── HTML helpers ───────────────────────────────────────────────────────────────
+def _forecast_card_html(qty: float, ic_lo: float, ic_hi: float,
+                        label: str, unit_text: str,
+                        avg_fc: float | None = None) -> str:
+    avg_row = ""
+    if avg_fc is not None:
+        avg_row = (
+            '<div style="border-top:1px solid var(--border-color);margin-top:0.9rem;'
+            'padding-top:0.75rem;display:flex;justify-content:space-between;align-items:baseline;">'
+            '<span style="color:var(--muted-text);font-size:0.72rem;font-weight:700;'
+            'letter-spacing:0.05em;text-transform:uppercase;">Promedio / tienda</span>'
+            f'<span style="color:var(--text-color);font-size:1.15rem;font-weight:700;">{avg_fc:.2f} uds</span>'
+            '</div>'
+        )
+    return f"""
+    <div class="forecast-card">
+        <div class="forecast-card-label">{label}</div>
+        <div class="forecast-card-value">{qty:.2f}</div>
+        <div class="forecast-card-unit">{unit_text}</div>
+        <div class="forecast-card-ic">
+            <div><span class="ic-label">Mín IC</span><span class="ic-value">{ic_lo:.2f}</span></div>
+            <div><span class="ic-label">Máx IC</span><span class="ic-value">{ic_hi:.2f}</span></div>
+        </div>
+        {avg_row}
+    </div>
+    """
+
+
+def _detail_card_html(rows: list[tuple[str, str]]) -> str:
+    rows_html = "".join(
+        f'<div class="detail-row">'
+        f'<span class="detail-key">{k}</span>'
+        f'<span class="detail-val">{v}</span>'
+        f'</div>'
+        for k, v in rows
+    )
+    return f'<div class="detail-card"><div class="detail-card-label">Detalle</div>{rows_html}</div>'
+
+
+def _section_label(text: str) -> None:
+    st.markdown(
+        f'<p style="color:var(--muted-text);font-size:0.68rem;font-weight:700;'
+        f'letter-spacing:0.09em;text-transform:uppercase;margin-bottom:0.5rem;">{text}</p>',
+        unsafe_allow_html=True,
+    )
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -498,239 +666,231 @@ if page == "puntual":
     st.header("Pronóstico Puntual")
     st.caption(f"Demanda estimada para **{FORECAST_LABEL}** · Modelo {MODEL_VERSION}")
 
+    ALL_CATS   = "— Todas las categorías —"
+    ALL_PRODS  = "— Todos los productos —"
+    ALL_STORES = "— Todas las tiendas —"
+
     col_filters, col_result = st.columns([1, 2])
 
     with col_filters:
         st.subheader("Filtros")
 
-        # Categoría
-        df_cats = load_categories()
-        cat_options = dict(zip(df_cats["item_category_name"], df_cats["item_category_id"]))
-        selected_cat_name = st.selectbox("Categoría", options=list(cat_options.keys()), key="cat_tab1")
+        # ── Categoría ──────────────────────────────────────────────────
+        df_cats     = load_categories()
+        cat_options = {ALL_CATS: None}
+        cat_options.update(dict(zip(df_cats["item_category_name"], df_cats["item_category_id"])))
+        selected_cat_name = st.selectbox("Categoría", list(cat_options.keys()), key="cat_tab1")
         selected_cat_id   = cat_options[selected_cat_name]
 
-        # Producto (filtrado por categoría)
-        df_prods = load_products_by_category(selected_cat_id)
-        prod_options = dict(zip(df_prods["item_name"], df_prods["item_id"]))
-        selected_prod_name = st.selectbox("Producto", options=list(prod_options.keys()), key="prod_tab1")
-        selected_prod_id   = prod_options[selected_prod_name]
+        # ── Producto (solo si hay categoría específica) ────────────────
+        selected_prod_id   = None
+        selected_prod_name = ALL_PRODS
+        if selected_cat_id is not None:
+            df_prods     = load_products_by_category(selected_cat_id)
+            prod_options = {ALL_PRODS: None}
+            prod_options.update(dict(zip(df_prods["item_name"], df_prods["item_id"])))
+            selected_prod_name = st.selectbox("Producto", list(prod_options.keys()), key="prod_tab1")
+            selected_prod_id   = prod_options[selected_prod_name]
 
-        # Tienda (filtrada por producto + opción "Todas")
-        df_shops = load_shops_by_product(selected_prod_id)
-        ALL_STORES = "— Todas las tiendas —"
-        shop_options = {ALL_STORES: None}
-        shop_options.update(dict(zip(df_shops["shop_name"], df_shops["shop_id"])))
-        selected_shop_name = st.selectbox("Tienda", options=list(shop_options.keys()), key="shop_tab1")
-        selected_shop_id   = shop_options[selected_shop_name]   # None = todas
-
-    with col_result:
-        # ── Carga de datos según modo (tienda específica vs todas) ──────
-        df_stores = load_all_stores_forecast(selected_prod_id)
-
-        if df_stores.empty:
-            st.warning("No hay pronóstico disponible para este producto.")
+        # ── Tienda (filtrada según nivel de detalle) ───────────────────
+        if selected_prod_id is not None:
+            df_shops_filt = load_shops_by_product(selected_prod_id)
+        elif selected_cat_id is not None:
+            df_shops_filt = load_shops_by_category(selected_cat_id)
         else:
-            if selected_shop_id is None:
-                # ── Vista agregada: suma de todas las tiendas ───────────
-                total_fc   = float(df_stores["forecast"].sum())
-                total_lo   = float(df_stores["ic_min"].sum())
-                total_hi   = float(df_stores["ic_max"].sum())
-                num_tiendas = len(df_stores)
-                avg_fc     = total_fc / num_tiendas if num_tiendas else 0.0
+            df_shops_filt = load_shops()
 
-                card_fc, card_detail = st.columns(2)
+        shop_options = {ALL_STORES: None}
+        shop_options.update(dict(zip(df_shops_filt["shop_name"], df_shops_filt["shop_id"])))
+        selected_shop_name = st.selectbox("Tienda", list(shop_options.keys()), key="shop_tab1")
+        selected_shop_id   = shop_options[selected_shop_name]
 
-                with card_fc:
-                    st.markdown(
-                        f"""
-                        <div class="forecast-card">
-                            <div class="forecast-card-label">Todas las tiendas · {FORECAST_LABEL}</div>
-                            <div class="forecast-card-value">{total_fc:.2f}</div>
-                            <div class="forecast-card-unit">unidades totales · {num_tiendas} tiendas</div>
-                            <div class="forecast-card-ic">
-                                <div>
-                                    <span class="ic-label">Mín IC</span>
-                                    <span class="ic-value">{total_lo:.2f}</span>
-                                </div>
-                                <div>
-                                    <span class="ic-label">Máx IC</span>
-                                    <span class="ic-value">{total_hi:.2f}</span>
-                                </div>
-                            </div>
-                            <div style="border-top:1px solid var(--border-color);margin-top:0.9rem;padding-top:0.75rem;display:flex;justify-content:space-between;align-items:baseline;">
-                                <span style="color:var(--muted-text);font-size:0.72rem;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;">Promedio / tienda</span>
-                                <span style="color:var(--text-color);font-size:1.15rem;font-weight:700;">{avg_fc:.2f} uds</span>
-                            </div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
+    # ── Columna de resultados ───────────────────────────────────────────────
+    with col_result:
 
-                with card_detail:
-                    st.markdown(
-                        f"""
-                        <div class="detail-card">
-                            <div class="detail-card-label">Detalle del Producto</div>
-                            <div class="detail-row">
-                                <span class="detail-key">Categoría</span>
-                                <span class="detail-val">{selected_cat_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_cat_id}</span></span>
-                            </div>
-                            <div class="detail-row">
-                                <span class="detail-key">Producto</span>
-                                <span class="detail-val">{selected_prod_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_prod_id}</span></span>
-                            </div>
-                            <div class="detail-row">
-                                <span class="detail-key">Tiendas</span>
-                                <span class="detail-val">{num_tiendas} tiendas con forecast</span>
-                            </div>
-                            <div class="detail-row">
-                                <span class="detail-key">Modelo</span>
-                                <span class="detail-val">{MODEL_VERSION}</span>
-                            </div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
+        # ════════════════════════════════════════════════════════════════
+        # CASOS 5 & 6 — producto específico seleccionado
+        # ════════════════════════════════════════════════════════════════
+        if selected_prod_id is not None:
+            df_stores = load_all_stores_forecast(selected_prod_id)
 
-                # ── Gráfico agregado (suma de tiendas) ──────────────────
-                st.markdown("---")
-                st.markdown(
-                    '<p style="color:var(--muted-text);font-size:0.68rem;font-weight:700;'
-                    'letter-spacing:0.09em;text-transform:uppercase;margin-bottom:0.5rem;">'
-                    'Tendencia — Últimos 12 meses + Forecast (todas las tiendas)</p>',
-                    unsafe_allow_html=True,
-                )
-                df_hist_all = load_sales_history_all_stores(selected_prod_id)
-                df_fc_all   = pd.DataFrame([{
-                    "forecast_qty":    total_fc,
-                    "forecast_ic_lo":  total_lo,
-                    "forecast_ic_hi":  total_hi,
-                    "model_version":   MODEL_VERSION,
-                }])
-                fig_all = build_forecast_chart(df_hist_all, df_fc_all)
-                st.plotly_chart(fig_all, use_container_width=True, config={"displayModeBar": False})
-
-                # ── Tabla histórico + forecast agregado ─────────────────
-                st.markdown(
-                    '<p style="color:var(--muted-text);font-size:0.68rem;font-weight:700;'
-                    'letter-spacing:0.09em;text-transform:uppercase;margin-bottom:0.5rem;">'
-                    'Datos históricos y pronosticados — todas las tiendas</p>',
-                    unsafe_allow_html=True,
-                )
-                df_table_all = build_history_forecast_table(df_hist_all, df_fc_all)
-                st.dataframe(df_table_all, use_container_width=True, hide_index=True)
-
+            if df_stores.empty:
+                st.warning("No hay pronóstico disponible para este producto.")
             else:
-                # ── Vista individual: tienda específica ─────────────────
-                df_fc = load_forecast(selected_shop_id, selected_prod_id)
+                # Determinar fc y historial según tienda
+                if selected_shop_id is None:
+                    # Caso 5: producto + todas las tiendas
+                    total_fc    = float(df_stores["forecast"].sum())
+                    total_lo    = float(df_stores["ic_min"].sum())
+                    total_hi    = float(df_stores["ic_max"].sum())
+                    avg_fc      = total_fc / len(df_stores)
+                    df_fc_used  = pd.DataFrame([{"forecast_qty": total_fc,
+                                                 "forecast_ic_lo": total_lo,
+                                                 "forecast_ic_hi": total_hi,
+                                                 "model_version": MODEL_VERSION}])
+                    df_hist_used = load_sales_history_all_stores(selected_prod_id)
+                    card_label   = f"Todas las tiendas · {FORECAST_LABEL}"
+                    card_unit    = f"unidades totales · {len(df_stores)} tiendas"
+                else:
+                    # Caso 6: producto + tienda específica
+                    df_fc_used = load_forecast(selected_shop_id, selected_prod_id)
+                    if df_fc_used.empty:
+                        st.warning("No hay pronóstico para esta combinación.")
+                        st.stop()
+                    r          = df_fc_used.iloc[0]
+                    total_fc   = float(r["forecast_qty"])
+                    total_lo   = float(r["forecast_ic_lo"])
+                    total_hi   = float(r["forecast_ic_hi"])
+                    avg_fc     = None
+                    df_hist_used = load_sales_history(selected_shop_id, selected_prod_id)
+                    card_label   = f"Unidades Forecast · {FORECAST_LABEL}"
+                    card_unit    = "unidades estimadas"
 
-                if df_fc.empty:
-                    st.warning("No hay pronóstico disponible para esta combinación.")
-                    st.stop()
-
-                row = df_fc.iloc[0]
-                card_fc, card_detail = st.columns(2)
-
-                with card_fc:
+                # Cards
+                c_fc, c_det = st.columns(2)
+                with c_fc:
                     st.markdown(
-                        f"""
-                        <div class="forecast-card">
-                            <div class="forecast-card-label">Unidades Forecast · {FORECAST_LABEL}</div>
-                            <div class="forecast-card-value">{row['forecast_qty']:.2f}</div>
-                            <div class="forecast-card-unit">unidades estimadas</div>
-                            <div class="forecast-card-ic">
-                                <div>
-                                    <span class="ic-label">Mín IC</span>
-                                    <span class="ic-value">{row['forecast_ic_lo']:.2f}</span>
-                                </div>
-                                <div>
-                                    <span class="ic-label">Máx IC</span>
-                                    <span class="ic-value">{row['forecast_ic_hi']:.2f}</span>
-                                </div>
-                            </div>
-                        </div>
-                        """,
+                        _forecast_card_html(total_fc, total_lo, total_hi,
+                                            card_label, card_unit, avg_fc),
+                        unsafe_allow_html=True,
+                    )
+                with c_det:
+                    tienda_val = (
+                        f"{len(df_stores)} tiendas con forecast"
+                        if selected_shop_id is None
+                        else f'{selected_shop_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_shop_id}</span>'
+                    )
+                    st.markdown(
+                        _detail_card_html([
+                            ("Categoría", f'{selected_cat_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_cat_id}</span>'),
+                            ("Producto",  f'{selected_prod_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_prod_id}</span>'),
+                            ("Tienda",    tienda_val),
+                            ("Modelo",    MODEL_VERSION),
+                        ]),
                         unsafe_allow_html=True,
                     )
 
-                with card_detail:
-                    st.markdown(
-                        f"""
-                        <div class="detail-card">
-                            <div class="detail-card-label">Detalle del Producto</div>
-                            <div class="detail-row">
-                                <span class="detail-key">Categoría</span>
-                                <span class="detail-val">{selected_cat_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_cat_id}</span></span>
-                            </div>
-                            <div class="detail-row">
-                                <span class="detail-key">Producto</span>
-                                <span class="detail-val">{selected_prod_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_prod_id}</span></span>
-                            </div>
-                            <div class="detail-row">
-                                <span class="detail-key">Tienda</span>
-                                <span class="detail-val">{selected_shop_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_shop_id}</span></span>
-                            </div>
-                            <div class="detail-row">
-                                <span class="detail-key">Modelo</span>
-                                <span class="detail-val">{row['model_version']}</span>
-                            </div>
-                        </div>
-                        """,
-                        unsafe_allow_html=True,
-                    )
-
-                # ── Gráfico de línea de tiempo ──────────────────────────
+                # Gráfico + tabla de serie temporal
                 st.markdown("---")
-                st.markdown(
-                    '<p style="color:var(--muted-text);font-size:0.68rem;font-weight:700;'
-                    'letter-spacing:0.09em;text-transform:uppercase;margin-bottom:0.5rem;">'
-                    'Tendencia — Últimos 12 meses + Forecast</p>',
-                    unsafe_allow_html=True,
-                )
-                df_hist = load_sales_history(selected_shop_id, selected_prod_id)
-                fig = build_forecast_chart(df_hist, df_fc)
+                _section_label("Tendencia — Últimos 12 meses + Forecast")
+                fig = build_forecast_chart(df_hist_used, df_fc_used)
                 st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-
-                # ── Tabla histórico + forecast tienda individual ────────
-                st.markdown(
-                    '<p style="color:var(--muted-text);font-size:0.68rem;font-weight:700;'
-                    'letter-spacing:0.09em;text-transform:uppercase;margin-bottom:0.5rem;">'
-                    'Datos históricos y pronosticados</p>',
-                    unsafe_allow_html=True,
+                _section_label("Datos históricos y pronosticados")
+                st.dataframe(
+                    build_history_forecast_table(df_hist_used, df_fc_used),
+                    use_container_width=True, hide_index=True,
                 )
-                df_table = build_history_forecast_table(df_hist, df_fc)
-                st.dataframe(df_table, use_container_width=True, hide_index=True)
 
-            # ── Desglose por tienda (siempre visible) ───────────────────
-            st.markdown("---")
-            st.markdown(
-                '<p style="color:var(--muted-text);font-size:0.68rem;font-weight:700;'
-                'letter-spacing:0.09em;text-transform:uppercase;margin-bottom:0.5rem;">'
-                f'Desglose por tienda — {selected_prod_name}</p>',
-                unsafe_allow_html=True,
-            )
+                # Desglose por tienda
+                st.markdown("---")
+                _section_label(f"Desglose por tienda — {selected_prod_name}")
 
-            def highlight_selected(row):
-                color = (
-                    "background-color: rgba(0,122,94,0.08); font-weight:600"
-                    if (selected_shop_id is not None and row["shop_id"] == selected_shop_id)
-                    else ""
+                def highlight_store(row):
+                    color = (
+                        "background-color: rgba(0,122,94,0.08); font-weight:600"
+                        if (selected_shop_id is not None and row["shop_id"] == selected_shop_id)
+                        else ""
+                    )
+                    return [color] * len(row)
+
+                st.dataframe(
+                    df_stores.style.apply(highlight_store, axis=1),
+                    use_container_width=True, hide_index=True,
+                    column_config={
+                        "shop_id":  None,
+                        "tienda":   st.column_config.TextColumn("Tienda"),
+                        "forecast": st.column_config.NumberColumn("Forecast", format="%.2f uds"),
+                        "ic_min":   st.column_config.NumberColumn("Mín IC",   format="%.2f"),
+                        "ic_max":   st.column_config.NumberColumn("Máx IC",   format="%.2f"),
+                        "rmse":     st.column_config.NumberColumn("RMSE",     format="%.2f"),
+                    },
                 )
-                return [color] * len(row)
 
-            st.dataframe(
-                df_stores.style.apply(highlight_selected, axis=1),
-                use_container_width=True,
-                hide_index=True,
-                column_config={
-                    "shop_id":  None,                                          # ocultar
-                    "tienda":   st.column_config.TextColumn("Tienda"),
-                    "forecast": st.column_config.NumberColumn("Forecast", format="%.2f uds"),
-                    "ic_min":   st.column_config.NumberColumn("Mín IC",   format="%.2f"),
-                    "ic_max":   st.column_config.NumberColumn("Máx IC",   format="%.2f"),
-                    "rmse":     st.column_config.NumberColumn("RMSE",     format="%.2f"),
-                },
-            )
+        # ════════════════════════════════════════════════════════════════
+        # CASOS 1-4 — sin producto específico (agregación por nivel)
+        # ════════════════════════════════════════════════════════════════
+        else:
+            df_agg = load_forecast_aggregate(selected_cat_id, selected_shop_id)
+
+            if df_agg.empty or df_agg["forecast_qty"].isna().all():
+                st.warning("No hay pronósticos disponibles para esta selección.")
+            else:
+                agg      = df_agg.iloc[0]
+                total_fc = float(agg["forecast_qty"])
+                total_lo = float(agg["forecast_ic_lo"])
+                total_hi = float(agg["forecast_ic_hi"])
+                n_prod   = int(agg["n_productos"])
+                n_shops  = int(agg["n_tiendas"])
+                avg_fc   = total_fc / n_shops if n_shops else 0.0
+
+                # Etiquetas según combinación
+                cat_lbl   = selected_cat_name  if selected_cat_id   is not None else "Todas las categorías"
+                shop_lbl  = selected_shop_name if selected_shop_id  is not None else "Todas las tiendas"
+                card_unit = f"{n_prod} productos · {n_shops} tiendas"
+
+                c_fc, c_det = st.columns(2)
+                with c_fc:
+                    st.markdown(
+                        _forecast_card_html(total_fc, total_lo, total_hi,
+                                            f"{cat_lbl} · {FORECAST_LABEL}",
+                                            card_unit,
+                                            avg_fc if selected_shop_id is None else None),
+                        unsafe_allow_html=True,
+                    )
+                with c_det:
+                    st.markdown(
+                        _detail_card_html([
+                            ("Categoría", cat_lbl),
+                            ("Producto",  ALL_PRODS),
+                            ("Tienda",    shop_lbl),
+                            ("Modelo",    MODEL_VERSION),
+                        ]),
+                        unsafe_allow_html=True,
+                    )
+
+                # Gráfico + tabla
+                df_hist_agg = load_sales_history_aggregate(selected_cat_id, selected_shop_id)
+                df_fc_agg   = pd.DataFrame([{"forecast_qty": total_fc,
+                                              "forecast_ic_lo": total_lo,
+                                              "forecast_ic_hi": total_hi,
+                                              "model_version": MODEL_VERSION}])
+                st.markdown("---")
+                _section_label(f"Tendencia — Últimos 12 meses + Forecast ({cat_lbl})")
+                fig_agg = build_forecast_chart(df_hist_agg, df_fc_agg)
+                st.plotly_chart(fig_agg, use_container_width=True, config={"displayModeBar": False})
+                _section_label("Datos históricos y pronosticados")
+                st.dataframe(
+                    build_history_forecast_table(df_hist_agg, df_fc_agg),
+                    use_container_width=True, hide_index=True,
+                )
+
+                # Tabla de desglose según nivel
+                st.markdown("---")
+                if selected_cat_id is None:
+                    # Casos 1 & 2: desglose por categoría
+                    _section_label(f"Desglose por categoría — {shop_lbl}")
+                    df_bk = load_breakdown_by_category(selected_shop_id)
+                    st.dataframe(
+                        df_bk, use_container_width=True, hide_index=True,
+                        column_config={
+                            "categoria": st.column_config.TextColumn("Categoría"),
+                            "forecast":  st.column_config.NumberColumn("Forecast", format="%.2f uds"),
+                            "productos": st.column_config.NumberColumn("Productos"),
+                            "tiendas":   st.column_config.NumberColumn("Tiendas"),
+                        },
+                    )
+                else:
+                    # Casos 3 & 4: desglose por tienda (dentro de la categoría)
+                    _section_label(f"Desglose por tienda — {cat_lbl}")
+                    df_bk = load_breakdown_by_store_for_category(selected_cat_id, selected_shop_id)
+                    st.dataframe(
+                        df_bk, use_container_width=True, hide_index=True,
+                        column_config={
+                            "tienda":    st.column_config.TextColumn("Tienda"),
+                            "forecast":  st.column_config.NumberColumn("Forecast", format="%.2f uds"),
+                            "productos": st.column_config.NumberColumn("Productos"),
+                        },
+                    )
 
 
 # ══════════════════════════════════════════════════════════════════════════════
