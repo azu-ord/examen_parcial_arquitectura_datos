@@ -300,6 +300,33 @@ def block_to_label(n: int) -> str:
     return f"{_ES[ts.month - 1]} {ts.year}"
 
 
+def build_history_forecast_table(df_history: pd.DataFrame, df_fc: pd.DataFrame) -> pd.DataFrame:
+    """
+    Tabla transpuesta: filas = métrica, columnas = mes.
+      Fila 0 — Ventas Reales : valores históricos meses 22-33, vacío en 34
+      Fila 1 — Forecast       : vacío en meses 22-33, forecast_qty en mes 34
+    """
+    BLOCK_START, BLOCK_FC = 22, 34
+    blocks = list(range(BLOCK_START, BLOCK_FC + 1))
+    labels = [block_to_label(b) for b in blocks]
+
+    # Ventas reales: merge con historial, NaN donde no hay dato
+    hist_map = (
+        df_history.set_index("date_block_num")["item_cnt_month"].to_dict()
+        if not df_history.empty else {}
+    )
+    ventas = [round(hist_map[b], 2) if b in hist_map else None for b in blocks]
+
+    # Forecast: solo en el último bloque
+    fc_val = round(float(df_fc.iloc[0]["forecast_qty"]), 2) if not df_fc.empty else None
+    forecast = [None] * (len(blocks) - 1) + [fc_val]
+
+    df_out = pd.DataFrame(
+        {"Métrica": ["Ventas Reales", "Forecast"], **{lbl: [v, f] for lbl, v, f in zip(labels, ventas, forecast)}}
+    )
+    return df_out
+
+
 # ── Gráfico de línea de tiempo ─────────────────────────────────────────────────
 def build_forecast_chart(df_history: pd.DataFrame, df_fc: pd.DataFrame) -> go.Figure:
     """Línea de tiempo: ventas históricas (22-33) + forecast (34) con IC."""
@@ -583,6 +610,16 @@ if page == "puntual":
                 fig_all = build_forecast_chart(df_hist_all, df_fc_all)
                 st.plotly_chart(fig_all, use_container_width=True, config={"displayModeBar": False})
 
+                # ── Tabla histórico + forecast agregado ─────────────────
+                st.markdown(
+                    '<p style="color:var(--muted-text);font-size:0.68rem;font-weight:700;'
+                    'letter-spacing:0.09em;text-transform:uppercase;margin-bottom:0.5rem;">'
+                    'Datos históricos y pronosticados — todas las tiendas</p>',
+                    unsafe_allow_html=True,
+                )
+                df_table_all = build_history_forecast_table(df_hist_all, df_fc_all)
+                st.dataframe(df_table_all, use_container_width=True, hide_index=True)
+
             else:
                 # ── Vista individual: tienda específica ─────────────────
                 df_fc = load_forecast(selected_shop_id, selected_prod_id)
@@ -653,6 +690,16 @@ if page == "puntual":
                 df_hist = load_sales_history(selected_shop_id, selected_prod_id)
                 fig = build_forecast_chart(df_hist, df_fc)
                 st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+
+                # ── Tabla histórico + forecast tienda individual ────────
+                st.markdown(
+                    '<p style="color:var(--muted-text);font-size:0.68rem;font-weight:700;'
+                    'letter-spacing:0.09em;text-transform:uppercase;margin-bottom:0.5rem;">'
+                    'Datos históricos y pronosticados</p>',
+                    unsafe_allow_html=True,
+                )
+                df_table = build_history_forecast_table(df_hist, df_fc)
+                st.dataframe(df_table, use_container_width=True, hide_index=True)
 
             # ── Desglose por tienda (siempre visible) ───────────────────
             st.markdown("---")
