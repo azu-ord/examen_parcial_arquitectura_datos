@@ -5,7 +5,7 @@ main:
   data_source: "kaggle/1c-company-sales"
 
 aws:
-  s3_bucket: "itam-1c-forecast-azucena"
+  s3_bucket: "itam-1c-forecast-daniel"
   region: "us-east-1"
 
   # Rutas S3
@@ -21,7 +21,7 @@ aws:
     gold_db:   "forecast_gold"
 
   # Athena 
-  athena_output: "s3://itam-1c-forecast-azucena/athena-results/"
+  athena_output: "s3://itam-1c-forecast-daniel/athena-results/"
 
   # Secrets Manager 
   secret_name: "itam/rds/1c-forecast/credentials"
