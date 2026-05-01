@@ -35,12 +35,13 @@ def define_styles_app() -> None:
         }
 
         .block-container {
-            padding-top: 1.5rem;
-            padding-bottom: 3rem;
+            padding-top: 0 !important;
+            padding-bottom: 2rem;
             max-width: 100%;
-            padding-left: 2rem;
-            padding-right: 2rem;
+            padding-left: 1rem !important;
+            padding-right: 1rem !important;
         }
+
 
         h1 {
             color: var(--text-color);
@@ -74,6 +75,8 @@ def define_styles_app() -> None:
             padding: 0.85rem 1.25rem;
             border-radius: 0;
             margin-bottom: 1.75rem;
+            margin-left: -1rem;
+            margin-right: -1rem;
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -255,6 +258,92 @@ def define_styles_app() -> None:
 
         header {
             visibility: hidden;
+        }
+
+        /* ── Sidebar ────────────────────────────────────────────── */
+        section[data-testid="stSidebar"] {
+            background-color: #FFFFFF;
+            border-right: 1px solid var(--border-color);
+        }
+
+        section[data-testid="stSidebar"] > div {
+            padding: 0.75rem 0.75rem 1rem;
+        }
+
+        .sidebar-brand {
+            font-size: 1rem;
+            font-weight: 800;
+            color: var(--text-color);
+            letter-spacing: -0.02em;
+            margin-top: 0.25rem;
+        }
+
+        .sidebar-brand-sub {
+            font-size: 0.71rem;
+            color: var(--muted-text);
+            margin-top: 0.15rem;
+            line-height: 1.4;
+        }
+
+        hr.sidebar-divider {
+            border: none;
+            border-top: 1px solid var(--border-color);
+            margin: 0.75rem 0;
+        }
+
+        .nav-section-label {
+            color: var(--muted-text);
+            font-size: 0.65rem;
+            font-weight: 700;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            margin: 0.6rem 0 0.15rem;
+            padding: 0 0.5rem;
+        }
+
+        .sidebar-footer {
+            font-size: 0.71rem;
+            color: var(--muted-text);
+            line-height: 1.7;
+        }
+
+        /* Botones de nav en sidebar — inactivo */
+        section[data-testid="stSidebar"] button[kind="secondary"],
+        section[data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"] {
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+            color: var(--text-color) !important;
+            text-align: left !important;
+            justify-content: flex-start !important;
+            padding: 0.42rem 0.75rem !important;
+            font-weight: 500 !important;
+            font-size: 0.88rem !important;
+        }
+
+        section[data-testid="stSidebar"] button[kind="secondary"]:hover,
+        section[data-testid="stSidebar"] button[data-testid="stBaseButton-secondary"]:hover {
+            background: var(--soft-background) !important;
+            color: var(--itam-green) !important;
+        }
+
+        /* Botones de nav en sidebar — activo */
+        section[data-testid="stSidebar"] button[kind="primary"],
+        section[data-testid="stSidebar"] button[data-testid="stBaseButton-primary"] {
+            background: rgba(0, 122, 94, 0.1) !important;
+            border: none !important;
+            box-shadow: none !important;
+            color: var(--itam-green) !important;
+            text-align: left !important;
+            justify-content: flex-start !important;
+            padding: 0.42rem 0.75rem !important;
+            font-weight: 600 !important;
+            font-size: 0.88rem !important;
+        }
+
+        section[data-testid="stSidebar"] button[kind="primary"]:hover,
+        section[data-testid="stSidebar"] button[data-testid="stBaseButton-primary"]:hover {
+            background: rgba(0, 122, 94, 0.18) !important;
         }
         </style>
         """,
