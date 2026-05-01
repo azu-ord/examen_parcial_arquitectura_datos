@@ -35,7 +35,7 @@ shell:
 
 run:
 	@echo "Iniciando la aplicación Streamlit..."
-	.venv/bin/streamlit run frontend/app.py
+	@set -a && . ./.env && set +a && .venv/bin/streamlit run frontend/app.py
 
 # docker build
 docker-build:
