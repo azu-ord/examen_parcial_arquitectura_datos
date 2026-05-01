@@ -4,7 +4,7 @@ APP_IMAGE := future-sales:latest
 ECR_REGION := us-east-1
 CODE_PATHS := main.py frontend
 
-.PHONY: help shell run docker-build docker-run auth create-ecr-repo run-test format-black format-black-check format-black-list format-ruff format-ruff-check
+.PHONY: help shell run docker-build docker-run auth create-ecr-repo deploy-fargate run-test format-black format-black-check format-black-list format-ruff format-ruff-check
 
 help:
 	@echo "Comandos disponibles:"
@@ -14,6 +14,7 @@ help:
 	@echo "  make docker-run        - Ejecuta la imagen Docker y valida health"
 	@echo "  make auth              - Ejecuta autenticación AWS (auth.sh)"
 	@echo "  make create-ecr-repo   - Crea repositorio ECR y sube imagen"
+	@echo "  make deploy-fargate    - Build, push ECR y despliega en ECS Fargate (AWS)"
 	@echo "  make run-test          - Ejecuta pruebas con pytest"
 	@echo "  make format-black      - Formatea con black"
 	@echo "  make format-black-check- Verifica formato con black"
@@ -55,6 +56,10 @@ auth:
 	@echo "Autenticando con AWS CLI..."
 	@bash auth.sh
 	@printf "Autenticación completada.\n"
+
+deploy-fargate:
+	@echo "Desplegando en ECS Fargate (build → push ECR → CloudFormation)..."
+	@bash infra/build_ecs.sh
 
 create-ecr-repo:
 	@echo "Creando repositorio ECR en AWS..."
