@@ -35,12 +35,13 @@ def define_styles_app() -> None:
         }
 
         .block-container {
-            padding-top: 1.5rem;
-            padding-bottom: 3rem;
+            padding-top: 0 !important;
+            padding-bottom: 2rem;
             max-width: 100%;
-            padding-left: 2rem;
-            padding-right: 2rem;
+            padding-left: 1rem !important;
+            padding-right: 1rem !important;
         }
+
 
         h1 {
             color: var(--text-color);
@@ -74,6 +75,8 @@ def define_styles_app() -> None:
             padding: 0.85rem 1.25rem;
             border-radius: 0;
             margin-bottom: 1.75rem;
+            margin-left: -1rem;
+            margin-right: -1rem;
             display: flex;
             align-items: center;
             justify-content: space-between;

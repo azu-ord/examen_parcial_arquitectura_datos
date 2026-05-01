@@ -1,199 +1,505 @@
 """
-Proof of concept application for house prices estimation.
-
-Version 0.0.0
+1C Company — Plataforma de Pronóstico de Ventas
+MVP v1.0
 """
 
-from io import StringIO
+import os
+import json
+import logging
 from datetime import date
-from dateutil.relativedelta import relativedelta
-import pickle
-import streamlit as st
+import boto3
 import pandas as pd
-from great_tables import GT
+import streamlit as st
+from sqlalchemy import create_engine, text, insert
+from sqlalchemy.orm import Session
 
 from config import define_styles_app, render_itam_header
 
-# --- setup
-CATEGORIES = ["c1", "c2", "c3"]
+# ── Logging ────────────────────────────────────────────────────────────────────
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger("app")
 
-PRODUCTS = ["p1", "p2", "p3"]
+FORECAST_MONTH = date(2014, 1, 1)   # date_block_num 34 → enero 2014
+FORECAST_LABEL = "Enero 2014"
+MODEL_VERSION  = "v1.0"
+
+# ── Conexión RDS ───────────────────────────────────────────────────────────────
+def _build_engine(host: str):
+    """Construye un engine SQLAlchemy para el host dado.
+    Credenciales (user, password, dbname, port) desde env vars o Secrets Manager.
+    El host se pasa explícitamente para distinguir primaria vs réplica.
+    """
+    port     = os.getenv("DB_PORT", "5432")
+    dbname   = os.getenv("DB_NAME")
+    user     = os.getenv("DB_USER")
+    password = os.getenv("DB_PASSWORD")
+
+    if not all([dbname, user, password]):
+        secret_name = os.getenv("SECRET_NAME", "itam/rds/1c-forecast/credentials")
+        region      = os.getenv("AWS_REGION", "us-east-1")
+        client      = boto3.client("secretsmanager", region_name=region)
+        secret      = json.loads(
+            client.get_secret_value(SecretId=secret_name)["SecretString"]
+        )
+        dbname   = dbname   or secret.get("dbname", "")
+        user     = user     or secret.get("username", "")
+        password = password or secret.get("password", "")
+        port     = port     or str(secret.get("port", 5432))
+
+    return create_engine(
+        f"postgresql+psycopg2://{user}:{password}@{host}:{port}/{dbname}",
+        pool_pre_ping=True,
+    )
 
 
-# --- Read data
-df_predictions_by_neighborhood = pd.read_parquet(
-    "data/analysis/predictions/price_preds_by_neighboorhood.parquet"
-)
+@st.cache_resource
+def get_read_engine():
+    """Réplica de lectura — SELECTs de Streamlit."""
+    host = os.getenv("DB_HOST_REPLICA") or os.getenv("DB_HOST")
+    if not host:
+        st.error("Variable de entorno DB_HOST_REPLICA no definida.")
+        st.stop()
+    return _build_engine(host)
 
-################################# App #################################
+
+@st.cache_resource
+def get_write_engine():
+    """Primaria — INSERTs de feedback y flagged_products."""
+    host = os.getenv("DB_HOST_PRIMARY") or os.getenv("DB_HOST")
+    if not host:
+        st.error("Variable de entorno DB_HOST_PRIMARY no definida.")
+        st.stop()
+    return _build_engine(host)
+
+
+# ── Data loaders ───────────────────────────────────────────────────────────────
+@st.cache_data(ttl=3600)
+def load_categories() -> pd.DataFrame:
+    return pd.read_sql(
+        "SELECT DISTINCT item_category_id, item_category_name "
+        "FROM product_catalog ORDER BY item_category_name",
+        get_read_engine(),
+    )
+
+
+@st.cache_data(ttl=3600)
+def load_products_by_category(category_id: int) -> pd.DataFrame:
+    return pd.read_sql(
+        "SELECT item_id, item_name FROM product_catalog "
+        "WHERE item_category_id = %(cat)s ORDER BY item_name",
+        get_read_engine(),
+        params={"cat": int(category_id)},
+    )
+
+
+@st.cache_data(ttl=3600)
+def load_shops() -> pd.DataFrame:
+    return pd.read_sql(
+        "SELECT shop_id, shop_name FROM shops ORDER BY shop_name",
+        get_read_engine(),
+    )
+
+
+@st.cache_data(ttl=3600)
+def load_forecast(shop_id: int, item_id: int) -> pd.DataFrame:
+    return pd.read_sql(
+        "SELECT forecast_qty, forecast_ic_lo, forecast_ic_hi, model_version "
+        "FROM forecasts "
+        "WHERE shop_id = %(shop)s AND item_id = %(item)s",
+        get_read_engine(),
+        params={"shop": int(shop_id), "item": int(item_id)},
+    )
+
+
+@st.cache_data(ttl=3600)
+def load_global_metrics() -> pd.DataFrame:
+    return pd.read_sql(
+        "SELECT rmse, mae, mape, model_version "
+        "FROM evaluation_metrics "
+        "WHERE granularity = 'global' AND shop_id = -1 LIMIT 1",
+        get_read_engine(),
+    )
+
+
+@st.cache_data(ttl=3600)
+def load_metrics_by_category() -> pd.DataFrame:
+    return pd.read_sql(
+        """
+        SELECT p.item_category_name            AS categoria,
+               ROUND(AVG(e.rmse)::numeric, 4)  AS rmse_promedio,
+               ROUND(AVG(e.mae)::numeric,  4)  AS mae_promedio,
+               COUNT(*)                         AS n_pares
+        FROM   evaluation_metrics e
+        JOIN   product_catalog p ON e.item_id = p.item_id
+        WHERE  e.granularity = 'item'
+        GROUP  BY p.item_category_name
+        ORDER  BY rmse_promedio DESC
+        """,
+        get_read_engine(),
+    )
+
+
+@st.cache_data(ttl=3600)
+def load_top_error_products(n: int = 20) -> pd.DataFrame:
+    return pd.read_sql(
+        """
+        SELECT p.item_name, p.item_category_name AS categoria,
+               s.shop_name,
+               ROUND(e.rmse::numeric, 4) AS rmse,
+               ROUND(e.mae::numeric,  4) AS mae,
+               ROUND(e.actual_qty::numeric, 2)   AS ventas_reales,
+               ROUND(e.forecast_qty::numeric, 2)  AS forecast
+        FROM   evaluation_metrics e
+        JOIN   product_catalog p ON e.item_id  = p.item_id
+        JOIN   shops           s ON e.shop_id  = s.shop_id
+        WHERE  e.granularity = 'item' AND e.actual_qty > 0
+        ORDER  BY e.rmse DESC
+        LIMIT  %(n)s
+        """,
+        get_read_engine(),
+        params={"n": n},
+    )
+
+
+@st.cache_data(ttl=60)
+def load_flagged_products() -> pd.DataFrame:
+    return pd.read_sql(
+        """
+        SELECT fp.flagged_id,
+               s.shop_name                AS tienda,
+               p.item_name                AS producto,
+               p.item_category_name       AS categoria,
+               fp.reason                  AS motivo,
+               fp.flagged_at              AS fecha
+        FROM   flagged_products fp
+        JOIN   shops           s ON fp.shop_id = s.shop_id
+        JOIN   product_catalog p ON fp.item_id = p.item_id
+        ORDER  BY fp.flagged_at DESC
+        """,
+        get_read_engine(),
+    )
+
+
+def insert_feedback(shop_id: int, item_id: int,
+                    user_email: str, comment: str) -> None:
+    with get_write_engine().begin() as conn:
+        conn.execute(
+            text("""
+                INSERT INTO feedback (shop_id, item_id, user_email, comment, created_at)
+                VALUES (:shop, :item, :email, :comment, NOW())
+            """),
+            {"shop": shop_id, "item": item_id,
+             "email": user_email, "comment": comment},
+        )
+
+
+def insert_flagged(shop_id: int, item_id: int, reason: str) -> None:
+    with get_write_engine().begin() as conn:
+        conn.execute(
+            text("""
+                INSERT INTO flagged_products (shop_id, item_id, reason, flagged_at)
+                VALUES (:shop, :item, :reason, NOW())
+            """),
+            {"shop": shop_id, "item": item_id, "reason": reason},
+        )
+
+
+# ── App ────────────────────────────────────────────────────────────────────────
 st.set_page_config(
-    page_title="ITAM - MGE - Predict Future Sales - Arquitectura de Datos",
-    layout="wide"
+    page_title="ITAM — Pronóstico de Ventas · 1C Company",
+    layout="wide",
 )
 
 define_styles_app()
 render_itam_header()
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs(
-    [
-        "📈 Pronóstico Puntual",
-        "📈 Pronóstico Batch",
-        "💬 Feedback negocio",
-        "🛠️ Productos Problema",
-        "📊 Evaluación de modelos",
-    ]
-)
+tab1, tab2, tab3, tab4, tab5 = st.tabs([
+    "📈 Pronóstico Puntual",
+    "📦 Pronóstico Batch",
+    "💬 Feedback negocio",
+    "🛠️ Productos Problema",
+    "📊 Evaluación de modelos",
+])
 
-# ── Tab 1: Pronóstico Puntual ─────────────────────────────────────────────────
-# VP Planeación / Líder BI: filtrar por categoría/producto y ver proyección en segundos
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Tab 1 — Pronóstico Puntual
+# ══════════════════════════════════════════════════════════════════════════════
 with tab1:
     st.header("Pronóstico Puntual")
+    st.caption(f"Demanda estimada para **{FORECAST_LABEL}** · Modelo {MODEL_VERSION}")
 
     col_filters, col_result = st.columns([1, 2])
 
     with col_filters:
         st.subheader("Filtros")
-        selected_category = st.selectbox(
-            label="Categoría",
-            options=CATEGORIES,
-            index=0,
-            key="category_tab1",
-        )
-        selected_product = st.selectbox(
-            label="Producto",
-            options=PRODUCTS,
-            index=0,
-            key="product_tab1",
-        )
+
+        # Categoría
+        df_cats = load_categories()
+        cat_options = dict(zip(df_cats["item_category_name"], df_cats["item_category_id"]))
+        selected_cat_name = st.selectbox("Categoría", options=list(cat_options.keys()), key="cat_tab1")
+        selected_cat_id   = cat_options[selected_cat_name]
+
+        # Producto (filtrado por categoría)
+        df_prods = load_products_by_category(selected_cat_id)
+        prod_options = dict(zip(df_prods["item_name"], df_prods["item_id"]))
+        selected_prod_name = st.selectbox("Producto", options=list(prod_options.keys()), key="prod_tab1")
+        selected_prod_id   = prod_options[selected_prod_name]
+
+        # Tienda
+        df_shops = load_shops()
+        shop_options = dict(zip(df_shops["shop_name"], df_shops["shop_id"]))
+        selected_shop_name = st.selectbox("Tienda", options=list(shop_options.keys()), key="shop_tab1")
+        selected_shop_id   = shop_options[selected_shop_name]
 
     with col_result:
-        forecast_month = date.today() + relativedelta(months=1)
-        forecast_label = forecast_month.strftime("%B %Y").capitalize()
-        st.subheader(f"Pronóstico — {forecast_label}")
-        # TODO: conectar a parquet/BD con predicciones por categoría y producto
-        estimated_demand: float = 100.0
-        st.metric("Demanda Estimada (unidades)", f"{estimated_demand:,.0f}")
-        st.caption(f"Categoría: {selected_category} · Producto: {selected_product}")
+        st.subheader(f"Pronóstico — {FORECAST_LABEL}")
+
+        df_fc = load_forecast(selected_shop_id, selected_prod_id)
+
+        if df_fc.empty:
+            st.warning("No hay pronóstico disponible para esta combinación.")
+        else:
+            row = df_fc.iloc[0]
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Demanda Estimada", f"{row['forecast_qty']:.1f} uds")
+            c2.metric("Intervalo inferior", f"{row['forecast_ic_lo']:.1f} uds")
+            c3.metric("Intervalo superior", f"{row['forecast_ic_hi']:.1f} uds")
+
+            st.caption(
+                f"Categoría: **{selected_cat_name}** · "
+                f"Producto: **{selected_prod_name}** · "
+                f"Tienda: **{selected_shop_name}**"
+            )
+
+            with st.expander("¿Cómo leer este pronóstico?"):
+                st.markdown(
+                    "- **Demanda Estimada**: predicción central del modelo XGBoost.\n"
+                    "- **Intervalo inferior / superior**: rango de incertidumbre basado "
+                    "en la desviación estándar histórica del par tienda-producto.\n"
+                    "- Un intervalo amplio indica alta variabilidad histórica en ese par."
+                )
 
 
-# ── Tab 2: Pronóstico Batch ───────────────────────────────────────────────────
-# Director de Finanzas: generar archivo con pronósticos de todo el catálogo
+# ══════════════════════════════════════════════════════════════════════════════
+# Tab 2 — Pronóstico Batch
+# ══════════════════════════════════════════════════════════════════════════════
 with tab2:
     st.header("Pronóstico Batch")
-    st.subheader("LR Model — Inferencia sobre catálogo completo")
+    st.caption("Consulta pronósticos para múltiples pares tienda-producto a la vez.")
 
-    uploaded_file = st.file_uploader("Sube un archivo CSV con el catálogo")
-    df_inference_raw = None
+    st.info(
+        "Sube un CSV con columnas **shop_id** e **item_id**. "
+        "La app devolverá el pronóstico pre-computado para cada par."
+    )
+
+    # Ejemplo descargable
+    df_example = pd.DataFrame({"shop_id": [0, 1, 2], "item_id": [30, 31, 32]})
+    st.download_button(
+        "⬇ Descargar CSV de ejemplo",
+        data=df_example.to_csv(index=False).encode("utf-8"),
+        file_name="ejemplo_batch.csv",
+        mime="text/csv",
+    )
+
+    uploaded_file = st.file_uploader("Sube tu CSV", type=["csv"])
 
     if uploaded_file is not None:
-        stringio = StringIO(uploaded_file.getvalue().decode("utf-8"))
-        stringio.read()
-        df_inference_raw = pd.read_csv(uploaded_file)
+        try:
+            df_input = pd.read_csv(uploaded_file)
+            df_input.columns = [c.lower().strip() for c in df_input.columns]
 
-        st.write("Vista previa del archivo subido:")
-        gt_batch_raw = (
-            GT(df_inference_raw.head())
-            .tab_header(title="Batch Inference Data", subtitle="February 2025")
-            .fmt_currency(columns=["price"])
-        )
-        st.html(gt_batch_raw)
+            if not {"shop_id", "item_id"}.issubset(df_input.columns):
+                st.error("El CSV debe tener las columnas `shop_id` e `item_id`.")
+            else:
+                st.write(f"**{len(df_input):,} pares** cargados. Vista previa:")
+                st.dataframe(df_input.head(), use_container_width=True)
 
-    if st.button("Predecir"):
-        if df_inference_raw is None:
-            st.warning("Por favor sube un archivo CSV antes de predecir.")
-        else:
-            df_inference_raw.columns = [col.lower() for col in df_inference_raw.columns]
+                if st.button("Obtener pronósticos"):
+                    try:
+                        df_input["shop_id"] = df_input["shop_id"].astype(int)
+                        df_input["item_id"] = df_input["item_id"].astype(int)
+                    except (ValueError, TypeError):
+                        st.error("shop_id e item_id deben ser enteros.")
+                        st.stop()
+                    pairs = list(zip(df_input["shop_id"].tolist(),
+                                     df_input["item_id"].tolist()))
 
-            df_batch = df_inference_raw.filter(
-                [
-                    "neighborhood",
-                    "lotarea",
-                    "bedroomabvgr",
-                    "fullbath",
-                    "halfbath",
-                    "garagecars",
-                ]
-            ).dropna()
+                    # Consulta en batch usando IN
+                    placeholders = ",".join(
+                        [f"({s},{i})" for s, i in pairs]
+                    )
+                    query = f"""
+                        SELECT f.shop_id, f.item_id,
+                               s.shop_name, p.item_name, p.item_category_name,
+                               f.forecast_qty, f.forecast_ic_lo, f.forecast_ic_hi,
+                               f.model_version
+                        FROM   forecasts f
+                        JOIN   shops           s ON f.shop_id = s.shop_id
+                        JOIN   product_catalog p ON f.item_id = p.item_id
+                        WHERE  (f.shop_id, f.item_id) IN ({placeholders})
+                    """
+                    df_result = pd.read_sql(query, get_read_engine())
 
-            with open("artifacts/m1_lr/model.pkl", "rb") as f:
-                m1_lr = pickle.load(f)
-            with open("artifacts/m1_lr/ohe.pkl", "rb") as f:
-                m1_lr_ohe = pickle.load(f)
+                    if df_result.empty:
+                        st.warning("No se encontraron pronósticos para los pares enviados.")
+                    else:
+                        st.success(f"✓ {len(df_result):,} pronósticos encontrados")
+                        st.dataframe(df_result, use_container_width=True)
 
-            m1_lr_ohe_cols = m1_lr_ohe.get_feature_names_out()
-            X_inference = pd.concat(
-                [
-                    df_batch.select_dtypes("number").reset_index(drop=True),
-                    pd.DataFrame(
-                        m1_lr_ohe.transform(df_batch[["neighborhood"]]),
-                        columns=m1_lr_ohe_cols,
-                    ),
-                ],
-                axis=1,
-            )
-
-            m1_lr_batch_preds = m1_lr.predict(X_inference)
-            df_batch_union = pd.concat(
-                [
-                    df_inference_raw[["id"]],
-                    df_batch.assign(price=m1_lr_batch_preds),
-                ],
-                axis=1,
-            )
-
-            csv = df_batch_union.to_csv().encode("utf-8")
-            st.download_button(
-                "Descargar predicciones",
-                data=csv,
-                file_name="predictions.csv",
-                mime="text/csv",
-            )
-
-            gt_batch_union = (
-                GT(df_batch_union)
-                .tab_header(title="Predicciones batch", subtitle="February 2025")
-                .fmt_currency(columns=["price"])
-            )
-            st.html(gt_batch_union)
+                        csv_out = df_result.to_csv(index=False).encode("utf-8")
+                        st.download_button(
+                            "⬇ Descargar resultados",
+                            data=csv_out,
+                            file_name=f"forecasts_{FORECAST_LABEL.replace(' ', '_')}.csv",
+                            mime="text/csv",
+                        )
+        except Exception as e:
+            st.error(f"Error procesando el archivo: {e}")
     else:
-        st.info("Sube un CSV y presiona 'Predecir' para generar el archivo de pronósticos.")
+        st.info("Sube un CSV para generar pronósticos en batch.")
 
-# ── Tab 3: Feedback negocio ───────────────────────────────────────────────────
-# Líder de planeación: capturar observaciones en texto por producto/grupo
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Tab 3 — Feedback negocio
+# ══════════════════════════════════════════════════════════════════════════════
 with tab3:
     st.header("Feedback negocio")
-    st.info("Captura observaciones sobre productos o grupos que no están funcionando bien.")
+    st.caption("Captura observaciones sobre pronósticos que no parecen correctos.")
 
-    # TODO: conectar a base de datos (RDS / DynamoDB) para persistir feedback
-    with st.form("feedback_form"):
-        producto = st.text_input("Producto o grupo de producto")
-        neighborhood_fb = st.selectbox(
-            "Vecindario / Segmento",
-            options=PRODUCTS,  # TODO: cargar dinámicamente desde base de datos o parquet con productos/grupos
-            key="neighborhood_feedback",
-        )
-        observacion = st.text_area("Observación")
+    df_cats3  = load_categories()
+    df_shops3 = load_shops()
+
+    cat_opts3  = dict(zip(df_cats3["item_category_name"],  df_cats3["item_category_id"]))
+    shop_opts3 = dict(zip(df_shops3["shop_name"], df_shops3["shop_id"]))
+
+    with st.form("feedback_form", clear_on_submit=True):
+        user_email = st.text_input("Tu correo electrónico")
+
+        col_a, col_b = st.columns(2)
+        with col_a:
+            cat_name3  = st.selectbox("Categoría", list(cat_opts3.keys()),  key="cat_fb")
+        with col_b:
+            shop_name3 = st.selectbox("Tienda",    list(shop_opts3.keys()), key="shop_fb")
+
+        cat_id3  = cat_opts3[cat_name3]
+        df_p3    = load_products_by_category(cat_id3)
+        prod_opts3 = dict(zip(df_p3["item_name"], df_p3["item_id"]))
+        prod_name3 = st.selectbox("Producto", list(prod_opts3.keys()), key="prod_fb")
+        prod_id3   = prod_opts3[prod_name3]
+        shop_id3   = shop_opts3[shop_name3]
+
+        comment = st.text_area("Observación", placeholder="Describe el problema con el pronóstico...")
+
+        flag_product = st.checkbox("Marcar este producto como problemático")
+
         submitted = st.form_submit_button("Guardar feedback")
-        if submitted:
-            if not producto or not observacion:
-                st.warning("Por favor completa todos los campos.")
-            else:
-                st.success(f"Feedback guardado para '{producto}'. (Pendiente: persistir en BD)")
 
-# ── Tab 4: Productos Problema ─────────────────────────────────────────────────
-# Líder de planeación / equipo ML: listado de productos marcados con problemas
+        if submitted:
+            if not user_email or not comment:
+                st.warning("Por favor completa correo y observación.")
+            else:
+                try:
+                    insert_feedback(shop_id3, prod_id3, user_email, comment)
+                    if flag_product:
+                        insert_flagged(shop_id3, prod_id3, comment[:500])
+                        st.success(f"✓ Feedback guardado y producto marcado como problemático.")
+                    else:
+                        st.success("✓ Feedback guardado correctamente.")
+                    # Invalidar caché de flagged
+                    load_flagged_products.clear()
+                except Exception as e:
+                    st.error(f"Error al guardar: {e}")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Tab 4 — Productos Problema
+# ══════════════════════════════════════════════════════════════════════════════
 with tab4:
     st.header("Productos Problema")
-    st.info("Lista de productos identificados con problemas por el equipo de negocio.")
+    st.caption("Productos marcados por el equipo de negocio como problemáticos.")
 
-    # TODO: leer desde base de datos donde se guarda el feedback del tab3
-    st.warning("Pendiente: conectar a la base de datos de feedback para listar productos problema.")
+    if st.button("🔄 Actualizar lista", key="refresh_flagged"):
+        load_flagged_products.clear()
 
-# ── Tab 5: Evaluación de modelos ──────────────────────────────────────────────
-# Chief Applied Scientist: KPIs de error, groundtruth vs predicciones
+    df_flagged = load_flagged_products()
+
+    if df_flagged.empty:
+        st.info("No hay productos marcados como problemáticos.")
+    else:
+        st.metric("Total de productos marcados", len(df_flagged))
+        st.dataframe(
+            df_flagged.drop(columns=["flagged_id"]),
+            use_container_width=True,
+            hide_index=True,
+        )
+        st.download_button(
+            "⬇ Descargar lista",
+            data=df_flagged.to_csv(index=False).encode("utf-8"),
+            file_name="productos_problema.csv",
+            mime="text/csv",
+        )
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Tab 5 — Evaluación de modelos
+# ══════════════════════════════════════════════════════════════════════════════
 with tab5:
     st.header("Evaluación de modelos")
-    st.info("KPIs de error por grupo de producto y a nivel producto.")
+    st.caption(f"Métricas sobre mes de evaluación (mes 33) · Modelo {MODEL_VERSION}")
 
-    # TODO: leer métricas de evaluación desde parquet o base de datos
-    st.warning("Pendiente: cargar métricas de evaluación (MAE, RMSE, MAPE) y groundtruth vs predicciones.")
+    # KPIs globales
+    df_global = load_global_metrics()
+    if not df_global.empty:
+        g = df_global.iloc[0]
+        st.subheader("Métricas globales")
+        c1, c2, c3 = st.columns(3)
+        c1.metric("RMSE", f"{g['rmse']:.4f}")
+        c2.metric("MAE",  f"{g['mae']:.4f}")
+        c3.metric("MAPE", f"{g['mape']*100:.1f}%")
+        st.caption(
+            "RMSE naive baseline: **1.3300** · "
+            f"Mejora vs naive: **{(1.3300 - g['rmse']) / 1.3300 * 100:.1f}%**"
+        )
+
+    st.divider()
+
+    # RMSE por categoría
+    st.subheader("RMSE promedio por categoría")
+    df_cat_metrics = load_metrics_by_category()
+    if not df_cat_metrics.empty:
+        st.dataframe(
+            df_cat_metrics,
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "rmse_promedio": st.column_config.NumberColumn("RMSE Promedio", format="%.4f"),
+                "mae_promedio":  st.column_config.NumberColumn("MAE Promedio",  format="%.4f"),
+                "n_pares":       st.column_config.NumberColumn("Pares Shop-Item"),
+            },
+        )
+
+    st.divider()
+
+    # Top productos con mayor error
+    st.subheader("Top 20 pares con mayor error")
+    n_top = st.slider("Número de pares a mostrar", 5, 50, 20, key="top_n")
+    df_top = load_top_error_products(n_top)
+    if not df_top.empty:
+        st.dataframe(
+            df_top,
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "rmse":          st.column_config.NumberColumn("RMSE",     format="%.4f"),
+                "mae":           st.column_config.NumberColumn("MAE",      format="%.4f"),
+                "ventas_reales": st.column_config.NumberColumn("Real",     format="%.1f"),
+                "forecast":      st.column_config.NumberColumn("Forecast", format="%.1f"),
+            },
+        )
+        st.download_button(
+            "⬇ Descargar métricas",
+            data=df_top.to_csv(index=False).encode("utf-8"),
+            file_name="metricas_top_error.csv",
+            mime="text/csv",
+        )
