@@ -75,28 +75,47 @@ def get_write_engine():
 # ── Data loaders ───────────────────────────────────────────────────────────────
 @st.cache_data(ttl=3600)
 def load_categories() -> pd.DataFrame:
+    """Solo categorías que tienen al menos un forecast."""
     return pd.read_sql(
-        "SELECT DISTINCT item_category_id, item_category_name "
-        "FROM product_catalog ORDER BY item_category_name",
+        """
+        SELECT DISTINCT p.item_category_id, p.item_category_name
+        FROM   product_catalog p
+        JOIN   forecasts f ON p.item_id = f.item_id
+        ORDER  BY p.item_category_name
+        """,
         get_read_engine(),
     )
 
 
 @st.cache_data(ttl=3600)
 def load_products_by_category(category_id: int) -> pd.DataFrame:
+    """Solo productos con forecast para la categoría seleccionada."""
     return pd.read_sql(
-        "SELECT item_id, item_name FROM product_catalog "
-        "WHERE item_category_id = %(cat)s ORDER BY item_name",
+        """
+        SELECT DISTINCT p.item_id, p.item_name
+        FROM   product_catalog p
+        JOIN   forecasts f ON p.item_id = f.item_id
+        WHERE  p.item_category_id = %(cat)s
+        ORDER  BY p.item_name
+        """,
         get_read_engine(),
         params={"cat": int(category_id)},
     )
 
 
 @st.cache_data(ttl=3600)
-def load_shops() -> pd.DataFrame:
+def load_shops_by_product(item_id: int) -> pd.DataFrame:
+    """Solo tiendas que tienen forecast para el producto seleccionado."""
     return pd.read_sql(
-        "SELECT shop_id, shop_name FROM shops ORDER BY shop_name",
+        """
+        SELECT DISTINCT s.shop_id, s.shop_name
+        FROM   shops s
+        JOIN   forecasts f ON s.shop_id = f.shop_id
+        WHERE  f.item_id = %(item)s
+        ORDER  BY s.shop_name
+        """,
         get_read_engine(),
+        params={"item": int(item_id)},
     )
 
 
@@ -289,38 +308,67 @@ if page == "puntual":
         selected_prod_name = st.selectbox("Producto", options=list(prod_options.keys()), key="prod_tab1")
         selected_prod_id   = prod_options[selected_prod_name]
 
-        # Tienda
-        df_shops = load_shops()
+        # Tienda (filtrada por producto seleccionado)
+        df_shops = load_shops_by_product(selected_prod_id)
         shop_options = dict(zip(df_shops["shop_name"], df_shops["shop_id"]))
         selected_shop_name = st.selectbox("Tienda", options=list(shop_options.keys()), key="shop_tab1")
         selected_shop_id   = shop_options[selected_shop_name]
 
     with col_result:
-        st.subheader(f"Pronóstico — {FORECAST_LABEL}")
-
         df_fc = load_forecast(selected_shop_id, selected_prod_id)
 
         if df_fc.empty:
             st.warning("No hay pronóstico disponible para esta combinación.")
         else:
             row = df_fc.iloc[0]
-            c1, c2, c3 = st.columns(3)
-            c1.metric("Demanda Estimada", f"{row['forecast_qty']:.1f} uds")
-            c2.metric("Intervalo inferior", f"{row['forecast_ic_lo']:.1f} uds")
-            c3.metric("Intervalo superior", f"{row['forecast_ic_hi']:.1f} uds")
+            card_fc, card_detail = st.columns(2)
 
-            st.caption(
-                f"Categoría: **{selected_cat_name}** · "
-                f"Producto: **{selected_prod_name}** · "
-                f"Tienda: **{selected_shop_name}**"
-            )
-
-            with st.expander("¿Cómo leer este pronóstico?"):
+            with card_fc:
                 st.markdown(
-                    "- **Demanda Estimada**: predicción central del modelo XGBoost.\n"
-                    "- **Intervalo inferior / superior**: rango de incertidumbre basado "
-                    "en la desviación estándar histórica del par tienda-producto.\n"
-                    "- Un intervalo amplio indica alta variabilidad histórica en ese par."
+                    f"""
+                    <div class="forecast-card">
+                        <div class="forecast-card-label">Unidades Forecast · {FORECAST_LABEL}</div>
+                        <div class="forecast-card-value">{row['forecast_qty']:.0f}</div>
+                        <div class="forecast-card-unit">unidades estimadas</div>
+                        <div class="forecast-card-ic">
+                            <div>
+                                <span class="ic-label">Mín IC</span>
+                                <span class="ic-value">{row['forecast_ic_lo']:.0f}</span>
+                            </div>
+                            <div>
+                                <span class="ic-label">Máx IC</span>
+                                <span class="ic-value">{row['forecast_ic_hi']:.0f}</span>
+                            </div>
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+
+            with card_detail:
+                st.markdown(
+                    f"""
+                    <div class="detail-card">
+                        <div class="detail-card-label">Detalle del Producto</div>
+                        <div class="detail-row">
+                            <span class="detail-key">Categoría</span>
+                            <span class="detail-val">{selected_cat_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_cat_id}</span></span>
+                        </div>
+                        <div class="detail-row">
+                            <span class="detail-key">Producto</span>
+                            <span class="detail-val">{selected_prod_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_prod_id}</span></span>
+                        </div>
+                        <div class="detail-row">
+                            <span class="detail-key">Tienda</span>
+                            <span class="detail-val">{selected_shop_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_shop_id}</span></span>
+                        </div>
+                        <div class="detail-row">
+                            <span class="detail-key">Modelo</span>
+                            <span class="detail-val">{row['model_version']}</span>
+                        </div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
                 )
 
 
