@@ -16,12 +16,13 @@ from sqlalchemy.orm import Session
 import plotly.graph_objects as go
 from config import define_styles_app, render_itam_header
 
+
 # ── Logging ────────────────────────────────────────────────────────────────────
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("app")
 
-FORECAST_MONTH = date(2014, 1, 1)   # date_block_num 34 → enero 2014
-FORECAST_LABEL = "Enero 2014"
+FORECAST_MONTH = date(2015, 11, 1)   # date_block_num 34 → noviembre 2015
+FORECAST_LABEL = "Nov 2015"
 MODEL_VERSION  = "v1.0"
 
 # ── Conexión RDS ───────────────────────────────────────────────────────────────
@@ -226,6 +227,27 @@ def load_metrics_by_category() -> pd.DataFrame:
 
 
 @st.cache_data(ttl=3600)
+def load_eval_scatter(sample: int = 2000) -> pd.DataFrame:
+    """Muestra de pares (actual_qty, forecast_qty, categoría) para scatter plot."""
+    return pd.read_sql(
+        """
+        SELECT ROUND(e.actual_qty::numeric,  2) AS real,
+               ROUND(e.forecast_qty::numeric, 2) AS forecast,
+               p.item_category_name              AS categoria
+        FROM   evaluation_metrics e
+        JOIN   product_catalog p ON e.item_id = p.item_id
+        WHERE  e.granularity = 'item'
+          AND  e.actual_qty  IS NOT NULL
+          AND  e.forecast_qty IS NOT NULL
+        ORDER  BY RANDOM()
+        LIMIT  %(n)s
+        """,
+        get_read_engine(),
+        params={"n": sample},
+    )
+
+
+@st.cache_data(ttl=3600)
 def load_top_error_products(n: int = 20) -> pd.DataFrame:
     return pd.read_sql(
         """
@@ -418,22 +440,24 @@ def _forecast_card_html(qty: float, ic_lo: float, ic_hi: float,
     avg_row = ""
     if avg_fc is not None:
         avg_row = (
-            '<div style="border-top:1px solid var(--border-color);margin-top:0.9rem;'
-            'padding-top:0.75rem;display:flex;justify-content:space-between;align-items:baseline;">'
-            '<span style="color:var(--muted-text);font-size:0.72rem;font-weight:700;'
+            '<div style="border-top:1px solid var(--border-color);margin-top:0.35rem;'
+            'padding-top:0.35rem;display:flex;justify-content:space-between;align-items:baseline;">'
+            '<span style="color:var(--muted-text);font-size:0.62rem;font-weight:700;'
             'letter-spacing:0.05em;text-transform:uppercase;">Promedio / tienda</span>'
-            f'<span style="color:var(--text-color);font-size:1.15rem;font-weight:700;">{avg_fc:.2f} uds</span>'
+            f'<span style="color:var(--text-color);font-size:0.95rem;font-weight:700;">{avg_fc:.0f} uds</span>'
             '</div>'
         )
     return f"""
-    <div class="forecast-card">
-        <div class="forecast-card-label">{label}</div>
-        <div class="forecast-card-value">{qty:.2f}</div>
-        <div class="forecast-card-unit">{unit_text}</div>
-        <div class="forecast-card-ic">
-            <div><span class="ic-label">Mín IC</span><span class="ic-value">{ic_lo:.2f}</span></div>
-            <div><span class="ic-label">Máx IC</span><span class="ic-value">{ic_hi:.2f}</span></div>
+    <div class="forecast-card" style="padding:0.65rem 0.9rem;">
+        <div class="forecast-card-label" style="margin-bottom:0.25rem;font-size:0.62rem;">{label}</div>
+        <div style="display:flex;align-items:baseline;gap:1.2rem;flex-wrap:wrap;">
+            <div class="forecast-card-value" style="font-size:2rem;line-height:1.1;">{qty:.0f}</div>
+            <div style="display:flex;gap:1.5rem;">
+                <div><span class="ic-label" style="font-size:0.6rem;">Mín IC</span><br><span class="ic-value" style="font-size:1rem;">{ic_lo:.0f}</span></div>
+                <div><span class="ic-label" style="font-size:0.6rem;">Máx IC</span><br><span class="ic-value" style="font-size:1rem;">{ic_hi:.0f}</span></div>
+            </div>
         </div>
+        <div class="forecast-card-unit" style="margin-top:0.1rem;margin-bottom:0.35rem;font-size:0.78rem;">{unit_text}</div>
         {avg_row}
     </div>
     """
@@ -447,7 +471,43 @@ def _detail_card_html(rows: list[tuple[str, str]]) -> str:
         f'</div>'
         for k, v in rows
     )
-    return f'<div class="detail-card"><div class="detail-card-label">Detalle</div>{rows_html}</div>'
+    return f'<div class="detail-card" style="padding:0.9rem;"><div class="detail-card-label" style="margin-bottom:0.5rem;">Detalle</div>{rows_html}</div>'
+
+
+def _render_history_forecast_table(df_history: pd.DataFrame, df_fc: pd.DataFrame) -> None:
+    """Muestra la tabla de 1 fila con la celda de forecast resaltada en verde."""
+    FC_COL     = block_to_label(34)
+    FC_COL_LBL = f"{FC_COL} ★ FC"
+    df_t = build_history_forecast_table(df_history, df_fc).rename(columns={FC_COL: FC_COL_LBL})
+
+    def _highlight(col):
+        if col.name == FC_COL_LBL:
+            return ["background-color:rgba(0,122,94,0.12);color:#007A5E;font-weight:700"] * len(col)
+        return [""] * len(col)
+
+    styled = (
+        df_t.style
+        .format(lambda x: f"{x:.0f}" if pd.notna(x) else "—")
+        .apply(_highlight, axis=0)
+    )
+    st.dataframe(styled, use_container_width=True, hide_index=True)
+
+
+def _page_header(title: str, subtitle: str = "") -> None:
+    """Título de página compacto con subtítulo inline a la derecha."""
+    sub_html = (
+        f'<span style="color:var(--muted-text);font-size:0.85rem;font-weight:400;'
+        f'letter-spacing:0;margin-left:1rem;white-space:nowrap;">{subtitle}</span>'
+        if subtitle else ""
+    )
+    st.markdown(
+        f'<div style="display:flex;align-items:baseline;justify-content:space-between;'
+        f'margin-top:-1.1rem;margin-bottom:1rem;flex-wrap:wrap;gap:0.25rem;">'
+        f'<h1 style="font-size:2.2rem;margin:0;">{title}</h1>'
+        f'{sub_html}'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
 
 
 def _section_label(text: str) -> None:
@@ -470,29 +530,29 @@ def block_to_label(n: int) -> str:
 
 def build_history_forecast_table(df_history: pd.DataFrame, df_fc: pd.DataFrame) -> pd.DataFrame:
     """
-    Tabla transpuesta: filas = métrica, columnas = mes.
-      Fila 0 — Ventas Reales : valores históricos meses 22-33, vacío en 34
-      Fila 1 — Forecast       : vacío en meses 22-33, forecast_qty en mes 34
+    Tabla de una sola fila: ventas históricas meses 22-33 + forecast en mes 34.
+    NaN donde no hay dato (se formatea como '—').
     """
     BLOCK_START, BLOCK_FC = 22, 34
     blocks = list(range(BLOCK_START, BLOCK_FC + 1))
     labels = [block_to_label(b) for b in blocks]
 
-    # Ventas reales: merge con historial, NaN donde no hay dato
     hist_map = (
         df_history.set_index("date_block_num")["item_cnt_month"].to_dict()
         if not df_history.empty else {}
     )
-    ventas = [round(hist_map[b], 2) if b in hist_map else None for b in blocks]
+    fc_val = round(float(df_fc.iloc[0]["forecast_qty"]), 2) if not df_fc.empty else float("nan")
 
-    # Forecast: solo en el último bloque
-    fc_val = round(float(df_fc.iloc[0]["forecast_qty"]), 2) if not df_fc.empty else None
-    forecast = [None] * (len(blocks) - 1) + [fc_val]
+    row = {}
+    for b, lbl in zip(blocks, labels):
+        if b == BLOCK_FC:
+            row[lbl] = fc_val
+        elif b in hist_map:
+            row[lbl] = round(float(hist_map[b]), 2)
+        else:
+            row[lbl] = float("nan")
 
-    df_out = pd.DataFrame(
-        {"Métrica": ["Ventas Reales", "Forecast"], **{lbl: [v, f] for lbl, v, f in zip(labels, ventas, forecast)}}
-    )
-    return df_out
+    return pd.DataFrame([row])
 
 
 # ── Gráfico de línea de tiempo ─────────────────────────────────────────────────
@@ -518,10 +578,10 @@ def build_forecast_chart(df_history: pd.DataFrame, df_fc: pd.DataFrame) -> go.Fi
         df_full = all_months.merge(df_history, on="date_block_num", how="left")
         df_full["item_cnt_month"] = df_full["item_cnt_month"].fillna(0)
 
-        hist     = df_full[df_full["date_block_num"] < BLOCK_HIST_END]
+        hist     = df_full[df_full["date_block_num"] <= BLOCK_HIST_END]   # 22-33 continuo
         eval_row = df_full[df_full["date_block_num"] == BLOCK_HIST_END]
 
-        # Ventas históricas (meses 22-32)
+        # Ventas históricas (meses 22-33, línea continua)
         fig.add_trace(go.Scatter(
             x    = hist["date_block_num"],
             y    = hist["item_cnt_month"],
@@ -531,7 +591,7 @@ def build_forecast_chart(df_history: pd.DataFrame, df_fc: pd.DataFrame) -> go.Fi
             marker = dict(size=5),
         ))
 
-        # Punto real mes 33 (eval)
+        # Punto destacado mes 33 (eval) encima de la línea
         if not eval_row.empty:
             fig.add_trace(go.Scatter(
                 x    = eval_row["date_block_num"],
@@ -563,7 +623,7 @@ def build_forecast_chart(df_history: pd.DataFrame, df_fc: pd.DataFrame) -> go.Fi
             x          = [BLOCK_FC, BLOCK_FC, BLOCK_FC],
             y          = [float(row["forecast_ic_hi"]), float(row["forecast_qty"]), float(row["forecast_ic_lo"])],
             mode       = "markers",
-            name       = f"Forecast {block_to_label(BLOCK_FC)}: {row['forecast_qty']:.2f} uds",
+            name       = f"Forecast {block_to_label(BLOCK_FC)}: {row['forecast_qty']:.0f} uds",
             marker     = dict(
                 color  = [ITAM_GREEN_FILL, GREY, ITAM_GREEN_FILL],
                 size   = [8, 12, 8],
@@ -663,8 +723,8 @@ page = st.session_state.page
 # Página: Pronóstico Puntual
 # ══════════════════════════════════════════════════════════════════════════════
 if page == "puntual":
-    st.header("Pronóstico Puntual")
-    st.caption(f"Demanda estimada para **{FORECAST_LABEL}** · Modelo {MODEL_VERSION}")
+    _page_header("Pronóstico Puntual",
+                 f"Demanda estimada para <strong>{FORECAST_LABEL}</strong> · Modelo {MODEL_VERSION}")
 
     ALL_CATS   = "— Todas las categorías —"
     ALL_PRODS  = "— Todos los productos —"
@@ -760,13 +820,19 @@ if page == "puntual":
                         if selected_shop_id is None
                         else f'{selected_shop_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_shop_id}</span>'
                     )
+                    # RMSE del par específico (solo Caso 6)
+                    detail_rows = [
+                        ("Categoría", f'{selected_cat_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_cat_id}</span>'),
+                        ("Producto",  f'{selected_prod_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_prod_id}</span>'),
+                        ("Tienda",    tienda_val),
+                        ("Modelo",    MODEL_VERSION),
+                    ]
+                    if selected_shop_id is not None:
+                        rmse_row = df_stores[df_stores["shop_id"] == selected_shop_id]["rmse"]
+                        if not rmse_row.empty and pd.notna(rmse_row.iloc[0]):
+                            detail_rows.append(("RMSE (eval)", f'{rmse_row.iloc[0]:.4f}'))
                     st.markdown(
-                        _detail_card_html([
-                            ("Categoría", f'{selected_cat_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_cat_id}</span>'),
-                            ("Producto",  f'{selected_prod_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_prod_id}</span>'),
-                            ("Tienda",    tienda_val),
-                            ("Modelo",    MODEL_VERSION),
-                        ]),
+                        _detail_card_html(detail_rows),
                         unsafe_allow_html=True,
                     )
 
@@ -776,10 +842,7 @@ if page == "puntual":
                 fig = build_forecast_chart(df_hist_used, df_fc_used)
                 st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
                 _section_label("Datos históricos y pronosticados")
-                st.dataframe(
-                    build_history_forecast_table(df_hist_used, df_fc_used),
-                    use_container_width=True, hide_index=True,
-                )
+                _render_history_forecast_table(df_hist_used, df_fc_used)
 
                 # Desglose por tienda
                 st.markdown("---")
@@ -799,9 +862,9 @@ if page == "puntual":
                     column_config={
                         "shop_id":  None,
                         "tienda":   st.column_config.TextColumn("Tienda"),
-                        "forecast": st.column_config.NumberColumn("Forecast", format="%.2f uds"),
-                        "ic_min":   st.column_config.NumberColumn("Mín IC",   format="%.2f"),
-                        "ic_max":   st.column_config.NumberColumn("Máx IC",   format="%.2f"),
+                        "forecast": st.column_config.NumberColumn("Forecast", format="%.0f uds"),
+                        "ic_min":   st.column_config.NumberColumn("Mín IC",   format="%.0f"),
+                        "ic_max":   st.column_config.NumberColumn("Máx IC",   format="%.0f"),
                         "rmse":     st.column_config.NumberColumn("RMSE",     format="%.2f"),
                     },
                 )
@@ -859,10 +922,7 @@ if page == "puntual":
                 fig_agg = build_forecast_chart(df_hist_agg, df_fc_agg)
                 st.plotly_chart(fig_agg, use_container_width=True, config={"displayModeBar": False})
                 _section_label("Datos históricos y pronosticados")
-                st.dataframe(
-                    build_history_forecast_table(df_hist_agg, df_fc_agg),
-                    use_container_width=True, hide_index=True,
-                )
+                _render_history_forecast_table(df_hist_agg, df_fc_agg)
 
                 # Tabla de desglose según nivel
                 st.markdown("---")
@@ -874,7 +934,7 @@ if page == "puntual":
                         df_bk, use_container_width=True, hide_index=True,
                         column_config={
                             "categoria": st.column_config.TextColumn("Categoría"),
-                            "forecast":  st.column_config.NumberColumn("Forecast", format="%.2f uds"),
+                            "forecast":  st.column_config.NumberColumn("Forecast", format="%.0f uds"),
                             "productos": st.column_config.NumberColumn("Productos"),
                             "tiendas":   st.column_config.NumberColumn("Tiendas"),
                         },
@@ -887,7 +947,7 @@ if page == "puntual":
                         df_bk, use_container_width=True, hide_index=True,
                         column_config={
                             "tienda":    st.column_config.TextColumn("Tienda"),
-                            "forecast":  st.column_config.NumberColumn("Forecast", format="%.2f uds"),
+                            "forecast":  st.column_config.NumberColumn("Forecast", format="%.0f uds"),
                             "productos": st.column_config.NumberColumn("Productos"),
                         },
                     )
@@ -897,87 +957,178 @@ if page == "puntual":
 # Página: Pronóstico Batch
 # ══════════════════════════════════════════════════════════════════════════════
 elif page == "batch":
-    st.header("Pronóstico Batch")
-    st.caption("Consulta pronósticos para múltiples pares tienda-producto a la vez.")
+    _page_header("Pronóstico Batch", "Genera pronósticos para grupos de productos o pares específicos.")
 
-    st.info(
-        "Sube un CSV con columnas **shop_id** e **item_id**. "
-        "La app devolverá el pronóstico pre-computado para cada par."
-    )
+    def _show_batch_results(df_result: pd.DataFrame, filename: str) -> None:
+        """Muestra resultados batch con métricas y botón de descarga."""
+        total_fc = df_result["forecast_qty"].sum()
+        col_m1, col_m2, col_m3 = st.columns(3)
+        col_m1.metric("Pronósticos encontrados", f"{len(df_result):,}")
+        col_m2.metric("Forecast total (uds)", f"{total_fc:,.0f}")
+        col_m3.metric("Productos únicos", f"{df_result['item_id'].nunique():,}")
 
-    # Ejemplo descargable
-    df_example = pd.DataFrame({"shop_id": [0, 1, 2], "item_id": [30, 31, 32]})
-    st.download_button(
-        "⬇ Descargar CSV de ejemplo",
-        data=df_example.to_csv(index=False).encode("utf-8"),
-        file_name="ejemplo_batch.csv",
-        mime="text/csv",
-    )
+        df_display = df_result.drop(columns=["shop_id", "item_id"], errors="ignore")
 
-    uploaded_file = st.file_uploader("Sube tu CSV", type=["csv"])
+        st.dataframe(
+            df_display,
+            use_container_width=True, hide_index=True,
+            column_config={
+                "shop_name":          st.column_config.TextColumn("Tienda"),
+                "item_name":          st.column_config.TextColumn("Producto"),
+                "item_category_name": st.column_config.TextColumn("Categoría"),
+                "forecast_qty":       st.column_config.NumberColumn("Forecast", format="%.0f"),
+                "forecast_ic_lo":     st.column_config.NumberColumn("Mín IC",   format="%.0f"),
+                "forecast_ic_hi":     st.column_config.NumberColumn("Máx IC",   format="%.0f"),
+                "model_version":      st.column_config.TextColumn("Modelo"),
+            },
+        )
+        st.download_button(
+            "⬇ Descargar CSV",
+            data=df_result.to_csv(index=False).encode("utf-8"),
+            file_name=filename,
+            mime="text/csv",
+            type="primary",
+        )
 
-    if uploaded_file is not None:
-        try:
-            df_input = pd.read_csv(uploaded_file)
-            df_input.columns = [c.lower().strip() for c in df_input.columns]
+    tab_sel, tab_csv = st.tabs(["📂  Por selección", "📄  Por CSV"])
 
-            if not {"shop_id", "item_id"}.issubset(df_input.columns):
-                st.error("El CSV debe tener las columnas `shop_id` e `item_id`.")
+    # ── Modo 1: selección por filtros ─────────────────────────────────────────
+    with tab_sel:
+        st.markdown("Selecciona una **categoría** y/o **tienda** para exportar todos sus pronósticos.")
+
+        df_cats_b  = load_categories()
+        df_shops_b = load_shops()
+
+        ALL_B = "— Todos —"
+        cat_opts_b  = {ALL_B: None}
+        cat_opts_b.update(dict(zip(df_cats_b["item_category_name"], df_cats_b["item_category_id"])))
+        shop_opts_b = {ALL_B: None}
+        shop_opts_b.update(dict(zip(df_shops_b["shop_name"], df_shops_b["shop_id"])))
+
+        col_b1, col_b2 = st.columns(2)
+        with col_b1:
+            sel_cat_b_name = st.selectbox("Categoría", list(cat_opts_b.keys()), key="batch_cat")
+            sel_cat_b_id   = cat_opts_b[sel_cat_b_name]
+        with col_b2:
+            sel_shop_b_name = st.selectbox("Tienda", list(shop_opts_b.keys()), key="batch_shop")
+            sel_shop_b_id   = shop_opts_b[sel_shop_b_name]
+
+        # Resumen de lo que se va a consultar
+        scope_parts = []
+        if sel_cat_b_id  is not None: scope_parts.append(f"categoría **{sel_cat_b_name}**")
+        if sel_shop_b_id is not None: scope_parts.append(f"tienda **{sel_shop_b_name}**")
+        scope_txt = " · ".join(scope_parts) if scope_parts else "**todo el catálogo**"
+        st.caption(f"Se exportarán los pronósticos de {scope_txt} para {FORECAST_LABEL}.")
+
+        if st.button("Generar pronóstico batch", key="btn_batch_sel", type="primary"):
+            conds_b, params_b = [], {}
+            if sel_cat_b_id is not None:
+                conds_b.append("p.item_category_id = %(cat)s")
+                params_b["cat"] = int(sel_cat_b_id)
+            if sel_shop_b_id is not None:
+                conds_b.append("f.shop_id = %(shop)s")
+                params_b["shop"] = int(sel_shop_b_id)
+            where_b = ("WHERE " + " AND ".join(conds_b)) if conds_b else ""
+
+            with st.spinner("Consultando pronósticos…"):
+                df_batch = pd.read_sql(
+                    f"""
+                    SELECT f.shop_id, f.item_id,
+                           s.shop_name, p.item_name, p.item_category_name,
+                           ROUND(f.forecast_qty::numeric,    2) AS forecast_qty,
+                           ROUND(f.forecast_ic_lo::numeric,  2) AS forecast_ic_lo,
+                           ROUND(f.forecast_ic_hi::numeric,  2) AS forecast_ic_hi,
+                           f.model_version
+                    FROM   forecasts f
+                    JOIN   shops           s ON f.shop_id = s.shop_id
+                    JOIN   product_catalog p ON f.item_id = p.item_id
+                    {where_b}
+                    ORDER  BY f.forecast_qty DESC
+                    """,
+                    get_read_engine(), params=params_b,
+                )
+
+            if df_batch.empty:
+                st.warning("No se encontraron pronósticos para esta selección.")
             else:
-                st.write(f"**{len(df_input):,} pares** cargados. Vista previa:")
-                st.dataframe(df_input.head(), use_container_width=True)
+                fname = f"batch_{sel_cat_b_name.replace(' ','_') if sel_cat_b_id else 'catalogo'}_{FORECAST_LABEL.replace(' ','_')}.csv"
+                st.success(f"✓ Listo — {len(df_batch):,} pronósticos generados")
+                _show_batch_results(df_batch, fname)
 
-                if st.button("Obtener pronósticos"):
-                    try:
-                        df_input["shop_id"] = df_input["shop_id"].astype(int)
-                        df_input["item_id"] = df_input["item_id"].astype(int)
-                    except (ValueError, TypeError):
-                        st.error("shop_id e item_id deben ser enteros.")
-                        st.stop()
-                    pairs = list(zip(df_input["shop_id"].tolist(),
-                                     df_input["item_id"].tolist()))
+    # ── Modo 2: upload CSV ────────────────────────────────────────────────────
+    with tab_csv:
+        st.markdown("Sube un CSV con columnas **shop_id** e **item_id** para consultar pares específicos.")
 
-                    # Consulta en batch usando IN
-                    placeholders = ",".join(
-                        [f"({s},{i})" for s, i in pairs]
-                    )
-                    query = f"""
-                        SELECT f.shop_id, f.item_id,
-                               s.shop_name, p.item_name, p.item_category_name,
-                               f.forecast_qty, f.forecast_ic_lo, f.forecast_ic_hi,
-                               f.model_version
-                        FROM   forecasts f
-                        JOIN   shops           s ON f.shop_id = s.shop_id
-                        JOIN   product_catalog p ON f.item_id = p.item_id
-                        WHERE  (f.shop_id, f.item_id) IN ({placeholders})
-                    """
-                    df_result = pd.read_sql(query, get_read_engine())
+        df_example = pd.DataFrame({"shop_id": [0, 1, 2], "item_id": [30, 31, 32]})
+        st.download_button(
+            "⬇ Descargar CSV de ejemplo",
+            data=df_example.to_csv(index=False).encode("utf-8"),
+            file_name="ejemplo_batch.csv",
+            mime="text/csv",
+        )
 
-                    if df_result.empty:
-                        st.warning("No se encontraron pronósticos para los pares enviados.")
-                    else:
-                        st.success(f"✓ {len(df_result):,} pronósticos encontrados")
-                        st.dataframe(df_result, use_container_width=True)
+        uploaded_file = st.file_uploader("Sube tu CSV", type=["csv"], key="batch_upload")
 
-                        csv_out = df_result.to_csv(index=False).encode("utf-8")
-                        st.download_button(
-                            "⬇ Descargar resultados",
-                            data=csv_out,
-                            file_name=f"forecasts_{FORECAST_LABEL.replace(' ', '_')}.csv",
-                            mime="text/csv",
+        if uploaded_file is not None:
+            try:
+                df_input = pd.read_csv(uploaded_file)
+                df_input.columns = [c.lower().strip() for c in df_input.columns]
+
+                if not {"shop_id", "item_id"}.issubset(df_input.columns):
+                    st.error("El CSV debe tener las columnas `shop_id` e `item_id`.")
+                else:
+                    st.caption(f"**{len(df_input):,} pares** cargados.")
+                    st.dataframe(df_input.head(), use_container_width=True)
+
+                    if st.button("Obtener pronósticos", key="btn_batch_csv"):
+                        try:
+                            df_input["shop_id"] = df_input["shop_id"].astype(int)
+                            df_input["item_id"] = df_input["item_id"].astype(int)
+                        except (ValueError, TypeError):
+                            st.error("shop_id e item_id deben ser enteros.")
+                            st.stop()
+
+                        placeholders = ",".join(
+                            [f"({s},{i})" for s, i in
+                             zip(df_input["shop_id"].tolist(), df_input["item_id"].tolist())]
                         )
-        except Exception as e:
-            st.error(f"Error procesando el archivo: {e}")
-    else:
-        st.info("Sube un CSV para generar pronósticos en batch.")
+                        with st.spinner("Consultando pronósticos…"):
+                            df_result = pd.read_sql(
+                                f"""
+                                SELECT f.shop_id, f.item_id,
+                                       s.shop_name, p.item_name, p.item_category_name,
+                                       ROUND(f.forecast_qty::numeric,    2) AS forecast_qty,
+                                       ROUND(f.forecast_ic_lo::numeric,  2) AS forecast_ic_lo,
+                                       ROUND(f.forecast_ic_hi::numeric,  2) AS forecast_ic_hi,
+                                       f.model_version
+                                FROM   forecasts f
+                                JOIN   shops           s ON f.shop_id = s.shop_id
+                                JOIN   product_catalog p ON f.item_id = p.item_id
+                                WHERE  (f.shop_id, f.item_id) IN ({placeholders})
+                                ORDER  BY f.forecast_qty DESC
+                                """,
+                                get_read_engine(),
+                            )
+
+                        if df_result.empty:
+                            st.warning("No se encontraron pronósticos para los pares enviados.")
+                        else:
+                            st.success(f"✓ {len(df_result):,} pronósticos encontrados")
+                            _show_batch_results(
+                                df_result,
+                                f"batch_csv_{FORECAST_LABEL.replace(' ','_')}.csv",
+                            )
+            except Exception as e:
+                st.error(f"Error procesando el archivo: {e}")
+        else:
+            st.info("Sube un CSV para generar pronósticos en batch.")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Página: Feedback negocio
 # ══════════════════════════════════════════════════════════════════════════════
 elif page == "feedback":
-    st.header("Feedback negocio")
-    st.caption("Captura observaciones sobre pronósticos que no parecen correctos.")
+    _page_header("Feedback negocio", "Captura observaciones sobre pronósticos que no parecen correctos.")
 
     df_cats3  = load_categories()
     df_shops3 = load_shops()
@@ -1028,8 +1179,7 @@ elif page == "feedback":
 # Página: Productos Problema
 # ══════════════════════════════════════════════════════════════════════════════
 elif page == "problemas":
-    st.header("Productos Problema")
-    st.caption("Productos marcados por el equipo de negocio como problemáticos.")
+    _page_header("Productos Problema", "Productos marcados por el equipo de negocio como problemáticos.")
 
     if st.button("🔄 Actualizar lista", key="refresh_flagged"):
         load_flagged_products.clear()
@@ -1057,8 +1207,7 @@ elif page == "problemas":
 # Página: Evaluación de modelos
 # ══════════════════════════════════════════════════════════════════════════════
 elif page == "evaluacion":
-    st.header("Evaluación de modelos")
-    st.caption(f"Métricas sobre mes de evaluación (mes 33) · Modelo {MODEL_VERSION}")
+    _page_header("Evaluación de modelos", f"Métricas sobre mes de evaluación (mes 33) · Modelo {MODEL_VERSION}")
 
     # KPIs globales
     df_global = load_global_metrics()
@@ -1076,20 +1225,84 @@ elif page == "evaluacion":
 
     st.divider()
 
-    # RMSE por categoría
+    # ── Scatter: Forecast vs Real ─────────────────────────────────────────────
+    st.subheader("Forecast vs Ventas Reales")
+    st.caption("Cada punto es un par tienda-producto en el mes de evaluación (Oct 2015). "
+               "La línea diagonal representa predicción perfecta.")
+
+    df_scatter = load_eval_scatter(2000)
+    if not df_scatter.empty:
+        max_val = float(max(df_scatter["real"].max(), df_scatter["forecast"].max())) * 1.05
+
+        fig_sc = go.Figure()
+
+        # Línea de predicción perfecta
+        fig_sc.add_trace(go.Scatter(
+            x=[0, max_val], y=[0, max_val],
+            mode="lines",
+            name="Predicción perfecta",
+            line=dict(color="#CCCCCC", width=1.5, dash="dash"),
+            showlegend=True,
+        ))
+
+        # Puntos por categoría
+        for cat in df_scatter["categoria"].unique():
+            df_cat = df_scatter[df_scatter["categoria"] == cat]
+            fig_sc.add_trace(go.Scatter(
+                x=df_cat["real"],
+                y=df_cat["forecast"],
+                mode="markers",
+                name=cat,
+                marker=dict(size=4, opacity=0.55),
+            ))
+
+        fig_sc.update_layout(
+            height=400,
+            margin=dict(l=0, r=0, t=10, b=0),
+            paper_bgcolor="white",
+            plot_bgcolor="white",
+            xaxis=dict(title="Ventas Reales (unidades)", gridcolor="#F0F0F0", rangemode="tozero"),
+            yaxis=dict(title="Forecast (unidades)",      gridcolor="#F0F0F0", rangemode="tozero"),
+            legend=dict(orientation="v", x=1.01, y=1),
+        )
+        st.plotly_chart(fig_sc, use_container_width=True, config={"displayModeBar": False})
+
+    st.divider()
+
+    # ── Bar chart: RMSE por categoría ─────────────────────────────────────────
     st.subheader("RMSE promedio por categoría")
     df_cat_metrics = load_metrics_by_category()
     if not df_cat_metrics.empty:
-        st.dataframe(
-            df_cat_metrics,
-            use_container_width=True,
-            hide_index=True,
-            column_config={
-                "rmse_promedio": st.column_config.NumberColumn("RMSE Promedio", format="%.4f"),
-                "mae_promedio":  st.column_config.NumberColumn("MAE Promedio",  format="%.4f"),
-                "n_pares":       st.column_config.NumberColumn("Pares Shop-Item"),
-            },
+        df_sorted = df_cat_metrics.sort_values("rmse_promedio", ascending=True)
+        fig_bar = go.Figure(go.Bar(
+            x=df_sorted["rmse_promedio"],
+            y=df_sorted["categoria"],
+            orientation="h",
+            marker_color="#007A5E",
+            text=df_sorted["rmse_promedio"].apply(lambda v: f"{v:.4f}"),
+            textposition="outside",
+        ))
+        fig_bar.update_layout(
+            height=max(300, len(df_sorted) * 28),
+            margin=dict(l=0, r=60, t=10, b=0),
+            paper_bgcolor="white",
+            plot_bgcolor="white",
+            xaxis=dict(title="RMSE promedio", gridcolor="#F0F0F0"),
+            yaxis=dict(title=""),
         )
+        st.plotly_chart(fig_bar, use_container_width=True, config={"displayModeBar": False})
+
+        with st.expander("Ver tabla detallada"):
+            st.dataframe(
+                df_cat_metrics,
+                use_container_width=True,
+                hide_index=True,
+                column_config={
+                    "rmse_promedio": st.column_config.NumberColumn("RMSE Promedio", format="%.4f"),
+                    "mae_promedio":  st.column_config.NumberColumn("MAE Promedio",  format="%.4f"),
+                    "n_pares":       st.column_config.NumberColumn("Pares Shop-Item"),
+                },
+            )
 
     st.divider()
 
