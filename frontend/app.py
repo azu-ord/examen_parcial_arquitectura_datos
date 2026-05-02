@@ -929,78 +929,168 @@ if page == "puntual":
 # Página: Pronóstico Batch
 # ══════════════════════════════════════════════════════════════════════════════
 elif page == "batch":
-    _page_header("Pronóstico Batch", "Consulta pronósticos para múltiples pares tienda-producto a la vez.")
+    _page_header("Pronóstico Batch", "Genera pronósticos para grupos de productos o pares específicos.")
 
-    st.info(
-        "Sube un CSV con columnas **shop_id** e **item_id**. "
-        "La app devolverá el pronóstico pre-computado para cada par."
-    )
+    def _show_batch_results(df_result: pd.DataFrame, filename: str) -> None:
+        """Muestra resultados batch con métricas y botón de descarga."""
+        total_fc = df_result["forecast_qty"].sum()
+        col_m1, col_m2, col_m3 = st.columns(3)
+        col_m1.metric("Pronósticos encontrados", f"{len(df_result):,}")
+        col_m2.metric("Forecast total (uds)", f"{total_fc:,.2f}")
+        col_m3.metric("Productos únicos", f"{df_result['item_id'].nunique():,}")
 
-    # Ejemplo descargable
-    df_example = pd.DataFrame({"shop_id": [0, 1, 2], "item_id": [30, 31, 32]})
-    st.download_button(
-        "⬇ Descargar CSV de ejemplo",
-        data=df_example.to_csv(index=False).encode("utf-8"),
-        file_name="ejemplo_batch.csv",
-        mime="text/csv",
-    )
+        st.dataframe(
+            df_result.drop(columns=["shop_id", "item_id"], errors="ignore"),
+            use_container_width=True, hide_index=True,
+            column_config={
+                "shop_name":      st.column_config.TextColumn("Tienda"),
+                "item_name":      st.column_config.TextColumn("Producto"),
+                "item_category_name": st.column_config.TextColumn("Categoría"),
+                "forecast_qty":   st.column_config.NumberColumn("Forecast",  format="%.2f"),
+                "forecast_ic_lo": st.column_config.NumberColumn("Mín IC",    format="%.2f"),
+                "forecast_ic_hi": st.column_config.NumberColumn("Máx IC",    format="%.2f"),
+                "model_version":  st.column_config.TextColumn("Modelo"),
+            },
+        )
+        st.download_button(
+            "⬇ Descargar CSV",
+            data=df_result.to_csv(index=False).encode("utf-8"),
+            file_name=filename,
+            mime="text/csv",
+            type="primary",
+        )
 
-    uploaded_file = st.file_uploader("Sube tu CSV", type=["csv"])
+    tab_sel, tab_csv = st.tabs(["📂  Por selección", "📄  Por CSV"])
 
-    if uploaded_file is not None:
-        try:
-            df_input = pd.read_csv(uploaded_file)
-            df_input.columns = [c.lower().strip() for c in df_input.columns]
+    # ── Modo 1: selección por filtros ─────────────────────────────────────────
+    with tab_sel:
+        st.markdown("Selecciona una **categoría** y/o **tienda** para exportar todos sus pronósticos.")
 
-            if not {"shop_id", "item_id"}.issubset(df_input.columns):
-                st.error("El CSV debe tener las columnas `shop_id` e `item_id`.")
+        df_cats_b  = load_categories()
+        df_shops_b = load_shops()
+
+        ALL_B = "— Todos —"
+        cat_opts_b  = {ALL_B: None}
+        cat_opts_b.update(dict(zip(df_cats_b["item_category_name"], df_cats_b["item_category_id"])))
+        shop_opts_b = {ALL_B: None}
+        shop_opts_b.update(dict(zip(df_shops_b["shop_name"], df_shops_b["shop_id"])))
+
+        col_b1, col_b2 = st.columns(2)
+        with col_b1:
+            sel_cat_b_name = st.selectbox("Categoría", list(cat_opts_b.keys()), key="batch_cat")
+            sel_cat_b_id   = cat_opts_b[sel_cat_b_name]
+        with col_b2:
+            sel_shop_b_name = st.selectbox("Tienda", list(shop_opts_b.keys()), key="batch_shop")
+            sel_shop_b_id   = shop_opts_b[sel_shop_b_name]
+
+        # Resumen de lo que se va a consultar
+        scope_parts = []
+        if sel_cat_b_id  is not None: scope_parts.append(f"categoría **{sel_cat_b_name}**")
+        if sel_shop_b_id is not None: scope_parts.append(f"tienda **{sel_shop_b_name}**")
+        scope_txt = " · ".join(scope_parts) if scope_parts else "**todo el catálogo**"
+        st.caption(f"Se exportarán los pronósticos de {scope_txt} para {FORECAST_LABEL}.")
+
+        if st.button("Generar pronóstico batch", key="btn_batch_sel", type="primary"):
+            conds_b, params_b = [], {}
+            if sel_cat_b_id is not None:
+                conds_b.append("p.item_category_id = %(cat)s")
+                params_b["cat"] = int(sel_cat_b_id)
+            if sel_shop_b_id is not None:
+                conds_b.append("f.shop_id = %(shop)s")
+                params_b["shop"] = int(sel_shop_b_id)
+            where_b = ("WHERE " + " AND ".join(conds_b)) if conds_b else ""
+
+            with st.spinner("Consultando pronósticos…"):
+                df_batch = pd.read_sql(
+                    f"""
+                    SELECT f.shop_id, f.item_id,
+                           s.shop_name, p.item_name, p.item_category_name,
+                           ROUND(f.forecast_qty::numeric,    2) AS forecast_qty,
+                           ROUND(f.forecast_ic_lo::numeric,  2) AS forecast_ic_lo,
+                           ROUND(f.forecast_ic_hi::numeric,  2) AS forecast_ic_hi,
+                           f.model_version
+                    FROM   forecasts f
+                    JOIN   shops           s ON f.shop_id = s.shop_id
+                    JOIN   product_catalog p ON f.item_id = p.item_id
+                    {where_b}
+                    ORDER  BY p.item_category_name, s.shop_name, p.item_name
+                    """,
+                    get_read_engine(), params=params_b,
+                )
+
+            if df_batch.empty:
+                st.warning("No se encontraron pronósticos para esta selección.")
             else:
-                st.write(f"**{len(df_input):,} pares** cargados. Vista previa:")
-                st.dataframe(df_input.head(), use_container_width=True)
+                fname = f"batch_{sel_cat_b_name.replace(' ','_') if sel_cat_b_id else 'catalogo'}_{FORECAST_LABEL.replace(' ','_')}.csv"
+                st.success(f"✓ Listo — {len(df_batch):,} pronósticos generados")
+                _show_batch_results(df_batch, fname)
 
-                if st.button("Obtener pronósticos"):
-                    try:
-                        df_input["shop_id"] = df_input["shop_id"].astype(int)
-                        df_input["item_id"] = df_input["item_id"].astype(int)
-                    except (ValueError, TypeError):
-                        st.error("shop_id e item_id deben ser enteros.")
-                        st.stop()
-                    pairs = list(zip(df_input["shop_id"].tolist(),
-                                     df_input["item_id"].tolist()))
+    # ── Modo 2: upload CSV ────────────────────────────────────────────────────
+    with tab_csv:
+        st.markdown("Sube un CSV con columnas **shop_id** e **item_id** para consultar pares específicos.")
 
-                    # Consulta en batch usando IN
-                    placeholders = ",".join(
-                        [f"({s},{i})" for s, i in pairs]
-                    )
-                    query = f"""
-                        SELECT f.shop_id, f.item_id,
-                               s.shop_name, p.item_name, p.item_category_name,
-                               f.forecast_qty, f.forecast_ic_lo, f.forecast_ic_hi,
-                               f.model_version
-                        FROM   forecasts f
-                        JOIN   shops           s ON f.shop_id = s.shop_id
-                        JOIN   product_catalog p ON f.item_id = p.item_id
-                        WHERE  (f.shop_id, f.item_id) IN ({placeholders})
-                    """
-                    df_result = pd.read_sql(query, get_read_engine())
+        df_example = pd.DataFrame({"shop_id": [0, 1, 2], "item_id": [30, 31, 32]})
+        st.download_button(
+            "⬇ Descargar CSV de ejemplo",
+            data=df_example.to_csv(index=False).encode("utf-8"),
+            file_name="ejemplo_batch.csv",
+            mime="text/csv",
+        )
 
-                    if df_result.empty:
-                        st.warning("No se encontraron pronósticos para los pares enviados.")
-                    else:
-                        st.success(f"✓ {len(df_result):,} pronósticos encontrados")
-                        st.dataframe(df_result, use_container_width=True)
+        uploaded_file = st.file_uploader("Sube tu CSV", type=["csv"], key="batch_upload")
 
-                        csv_out = df_result.to_csv(index=False).encode("utf-8")
-                        st.download_button(
-                            "⬇ Descargar resultados",
-                            data=csv_out,
-                            file_name=f"forecasts_{FORECAST_LABEL.replace(' ', '_')}.csv",
-                            mime="text/csv",
+        if uploaded_file is not None:
+            try:
+                df_input = pd.read_csv(uploaded_file)
+                df_input.columns = [c.lower().strip() for c in df_input.columns]
+
+                if not {"shop_id", "item_id"}.issubset(df_input.columns):
+                    st.error("El CSV debe tener las columnas `shop_id` e `item_id`.")
+                else:
+                    st.caption(f"**{len(df_input):,} pares** cargados.")
+                    st.dataframe(df_input.head(), use_container_width=True)
+
+                    if st.button("Obtener pronósticos", key="btn_batch_csv"):
+                        try:
+                            df_input["shop_id"] = df_input["shop_id"].astype(int)
+                            df_input["item_id"] = df_input["item_id"].astype(int)
+                        except (ValueError, TypeError):
+                            st.error("shop_id e item_id deben ser enteros.")
+                            st.stop()
+
+                        placeholders = ",".join(
+                            [f"({s},{i})" for s, i in
+                             zip(df_input["shop_id"].tolist(), df_input["item_id"].tolist())]
                         )
-        except Exception as e:
-            st.error(f"Error procesando el archivo: {e}")
-    else:
-        st.info("Sube un CSV para generar pronósticos en batch.")
+                        with st.spinner("Consultando pronósticos…"):
+                            df_result = pd.read_sql(
+                                f"""
+                                SELECT f.shop_id, f.item_id,
+                                       s.shop_name, p.item_name, p.item_category_name,
+                                       ROUND(f.forecast_qty::numeric,    2) AS forecast_qty,
+                                       ROUND(f.forecast_ic_lo::numeric,  2) AS forecast_ic_lo,
+                                       ROUND(f.forecast_ic_hi::numeric,  2) AS forecast_ic_hi,
+                                       f.model_version
+                                FROM   forecasts f
+                                JOIN   shops           s ON f.shop_id = s.shop_id
+                                JOIN   product_catalog p ON f.item_id = p.item_id
+                                WHERE  (f.shop_id, f.item_id) IN ({placeholders})
+                                """,
+                                get_read_engine(),
+                            )
+
+                        if df_result.empty:
+                            st.warning("No se encontraron pronósticos para los pares enviados.")
+                        else:
+                            st.success(f"✓ {len(df_result):,} pronósticos encontrados")
+                            _show_batch_results(
+                                df_result,
+                                f"batch_csv_{FORECAST_LABEL.replace(' ','_')}.csv",
+                            )
+            except Exception as e:
+                st.error(f"Error procesando el archivo: {e}")
+        else:
+            st.info("Sube un CSV para generar pronósticos en batch.")
 
 
 # ══════════════════════════════════════════════════════════════════════════════
