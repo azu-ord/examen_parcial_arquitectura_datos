@@ -20,8 +20,8 @@ from config import define_styles_app, render_itam_header
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("app")
 
-FORECAST_MONTH = date(2014, 1, 1)   # date_block_num 34 → enero 2014
-FORECAST_LABEL = "Enero 2014"
+FORECAST_MONTH = date(2015, 11, 1)   # date_block_num 34 → noviembre 2015
+FORECAST_LABEL = "Nov 2015"
 MODEL_VERSION  = "v1.0"
 
 # ── Conexión RDS ───────────────────────────────────────────────────────────────
@@ -450,6 +450,18 @@ def _detail_card_html(rows: list[tuple[str, str]]) -> str:
     return f'<div class="detail-card"><div class="detail-card-label">Detalle</div>{rows_html}</div>'
 
 
+def _page_header(title: str, subtitle: str = "") -> None:
+    """Título de página compacto con subtítulo opcional."""
+    sub_html = (
+        f'<p style="color:var(--muted-text);font-size:0.9rem;margin-top:0;margin-bottom:1rem;">{subtitle}</p>'
+        if subtitle else ""
+    )
+    st.markdown(
+        f'<h1 style="font-size:2.2rem;margin-top:-1.1rem;margin-bottom:0.15rem;">{title}</h1>{sub_html}',
+        unsafe_allow_html=True,
+    )
+
+
 def _section_label(text: str) -> None:
     st.markdown(
         f'<p style="color:var(--muted-text);font-size:0.68rem;font-weight:700;'
@@ -518,10 +530,10 @@ def build_forecast_chart(df_history: pd.DataFrame, df_fc: pd.DataFrame) -> go.Fi
         df_full = all_months.merge(df_history, on="date_block_num", how="left")
         df_full["item_cnt_month"] = df_full["item_cnt_month"].fillna(0)
 
-        hist     = df_full[df_full["date_block_num"] < BLOCK_HIST_END]
+        hist     = df_full[df_full["date_block_num"] <= BLOCK_HIST_END]   # 22-33 continuo
         eval_row = df_full[df_full["date_block_num"] == BLOCK_HIST_END]
 
-        # Ventas históricas (meses 22-32)
+        # Ventas históricas (meses 22-33, línea continua)
         fig.add_trace(go.Scatter(
             x    = hist["date_block_num"],
             y    = hist["item_cnt_month"],
@@ -531,7 +543,7 @@ def build_forecast_chart(df_history: pd.DataFrame, df_fc: pd.DataFrame) -> go.Fi
             marker = dict(size=5),
         ))
 
-        # Punto real mes 33 (eval)
+        # Punto destacado mes 33 (eval) encima de la línea
         if not eval_row.empty:
             fig.add_trace(go.Scatter(
                 x    = eval_row["date_block_num"],
@@ -663,8 +675,8 @@ page = st.session_state.page
 # Página: Pronóstico Puntual
 # ══════════════════════════════════════════════════════════════════════════════
 if page == "puntual":
-    st.header("Pronóstico Puntual")
-    st.caption(f"Demanda estimada para **{FORECAST_LABEL}** · Modelo {MODEL_VERSION}")
+    _page_header("Pronóstico Puntual",
+                 f"Demanda estimada para <strong>{FORECAST_LABEL}</strong> · Modelo {MODEL_VERSION}")
 
     ALL_CATS   = "— Todas las categorías —"
     ALL_PRODS  = "— Todos los productos —"
@@ -897,8 +909,7 @@ if page == "puntual":
 # Página: Pronóstico Batch
 # ══════════════════════════════════════════════════════════════════════════════
 elif page == "batch":
-    st.header("Pronóstico Batch")
-    st.caption("Consulta pronósticos para múltiples pares tienda-producto a la vez.")
+    _page_header("Pronóstico Batch", "Consulta pronósticos para múltiples pares tienda-producto a la vez.")
 
     st.info(
         "Sube un CSV con columnas **shop_id** e **item_id**. "
@@ -976,8 +987,7 @@ elif page == "batch":
 # Página: Feedback negocio
 # ══════════════════════════════════════════════════════════════════════════════
 elif page == "feedback":
-    st.header("Feedback negocio")
-    st.caption("Captura observaciones sobre pronósticos que no parecen correctos.")
+    _page_header("Feedback negocio", "Captura observaciones sobre pronósticos que no parecen correctos.")
 
     df_cats3  = load_categories()
     df_shops3 = load_shops()
@@ -1028,8 +1038,7 @@ elif page == "feedback":
 # Página: Productos Problema
 # ══════════════════════════════════════════════════════════════════════════════
 elif page == "problemas":
-    st.header("Productos Problema")
-    st.caption("Productos marcados por el equipo de negocio como problemáticos.")
+    _page_header("Productos Problema", "Productos marcados por el equipo de negocio como problemáticos.")
 
     if st.button("🔄 Actualizar lista", key="refresh_flagged"):
         load_flagged_products.clear()
@@ -1057,8 +1066,7 @@ elif page == "problemas":
 # Página: Evaluación de modelos
 # ══════════════════════════════════════════════════════════════════════════════
 elif page == "evaluacion":
-    st.header("Evaluación de modelos")
-    st.caption(f"Métricas sobre mes de evaluación (mes 33) · Modelo {MODEL_VERSION}")
+    _page_header("Evaluación de modelos", f"Métricas sobre mes de evaluación (mes 33) · Modelo {MODEL_VERSION}")
 
     # KPIs globales
     df_global = load_global_metrics()

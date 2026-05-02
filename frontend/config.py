@@ -35,11 +35,24 @@ def define_styles_app() -> None:
         }
 
         .block-container {
-            padding-top: 0.75rem !important;
+            padding-top: 0rem !important;
             padding-bottom: 2rem;
             max-width: 100%;
             padding-left: 1rem !important;
             padding-right: 1rem !important;
+        }
+
+        /* Elimina el padding interno que Streamlit añade sobre el primer elemento */
+        div[data-testid="stAppViewBlockContainer"] {
+            padding-top: 0rem !important;
+        }
+
+        div[data-testid="stMainBlockContainer"] {
+            padding-top: 0rem !important;
+        }
+
+        div[data-testid="stVerticalBlock"] > div:first-child {
+            margin-top: 0rem !important;
         }
 
 
@@ -74,7 +87,7 @@ def define_styles_app() -> None:
             color: #FFFFFF;
             padding: 0.85rem 1.25rem;
             border-radius: 0;
-            margin-bottom: 1.75rem;
+            margin-bottom: 0rem;
             margin-left: -1rem;
             margin-right: -1rem;
             display: flex;
@@ -258,15 +271,15 @@ def define_styles_app() -> None:
         }
 
         #MainMenu {
-            visibility: hidden;
+            display: none;
         }
 
         footer {
-            visibility: hidden;
+            display: none;
         }
 
-        header {
-            visibility: hidden;
+        header[data-testid="stHeader"] {
+            display: none;
         }
 
         /* ── Forecast cards ─────────────────────────────────────── */
