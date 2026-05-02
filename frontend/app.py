@@ -409,6 +409,33 @@ def load_breakdown_by_store_for_category(category_id=None, shop_id=None) -> pd.D
     )
 
 
+@st.cache_data(ttl=3600)
+def load_top_products_for_selection(category_id=None, shop_id=None, n: int = 3) -> pd.DataFrame:
+    """Top N productos por forecast para una combinación cat/tienda."""
+    conds, params = [], {}
+    if category_id is not None:
+        conds.append("p.item_category_id = %(cat)s")
+        params["cat"] = int(category_id)
+    if shop_id is not None:
+        conds.append("f.shop_id = %(shop)s")
+        params["shop"] = int(shop_id)
+    where = ("WHERE " + " AND ".join(conds)) if conds else ""
+    params["n"] = n
+    return pd.read_sql(
+        f"""
+        SELECT p.item_name                                AS nombre,
+               ROUND(SUM(f.forecast_qty)::numeric, 0)   AS forecast
+        FROM   forecasts f
+        JOIN   product_catalog p ON f.item_id = p.item_id
+        {where}
+        GROUP  BY p.item_name
+        ORDER  BY forecast DESC
+        LIMIT  %(n)s
+        """,
+        get_read_engine(), params=params,
+    )
+
+
 def insert_feedback(shop_id: int, item_id: int,
                     user_email: str, comment: str) -> None:
     with get_write_engine().begin() as conn:
@@ -764,6 +791,45 @@ if page == "puntual":
         shop_options.update(dict(zip(df_shops_filt["shop_name"], df_shops_filt["shop_id"])))
         selected_shop_name = st.selectbox("Tienda", list(shop_options.keys()), key="shop_tab1")
         selected_shop_id   = shop_options[selected_shop_name]
+
+        # ── Insight contextual ─────────────────────────────────────────
+        st.markdown("<br>", unsafe_allow_html=True)
+
+        if selected_cat_id is not None and selected_shop_id is not None:
+            insight_label = f"Top productos · {selected_cat_name[:20]}"
+            df_ins = load_top_products_for_selection(selected_cat_id, selected_shop_id)
+            insight_rows = [(r["nombre"][:28], f"{int(r['forecast'])} uds") for _, r in df_ins.iterrows()]
+        elif selected_cat_id is not None:
+            insight_label = f"Top tiendas · {selected_cat_name[:22]}"
+            df_ins = load_breakdown_by_store_for_category(selected_cat_id).head(3)
+            insight_rows = [(r["tienda"][:28], f"{int(r['forecast'])} uds") for _, r in df_ins.iterrows()]
+        elif selected_shop_id is not None:
+            insight_label = f"Top categorías · {selected_shop_name[:18]}"
+            df_ins = load_breakdown_by_category(selected_shop_id).head(3)
+            insight_rows = [(r["categoria"][:28], f"{int(r['forecast'])} uds") for _, r in df_ins.iterrows()]
+        else:
+            insight_label = "Top categorías · Catálogo"
+            df_ins = load_breakdown_by_category().head(3)
+            insight_rows = [(r["categoria"][:28], f"{int(r['forecast'])} uds") for _, r in df_ins.iterrows()]
+
+        if insight_rows:
+            st.markdown(
+                f'<p style="color:var(--muted-text);font-size:0.65rem;font-weight:700;'
+                f'letter-spacing:0.09em;text-transform:uppercase;margin-bottom:0.4rem;">'
+                f'{insight_label}</p>',
+                unsafe_allow_html=True,
+            )
+            for name, val in insight_rows:
+                st.markdown(
+                    f'<div style="display:flex;justify-content:space-between;'
+                    f'padding:0.3rem 0;border-bottom:1px solid var(--border-color);'
+                    f'font-size:0.82rem;">'
+                    f'<span style="color:var(--text-color);overflow:hidden;text-overflow:ellipsis;'
+                    f'white-space:nowrap;max-width:65%;">{name}</span>'
+                    f'<span style="color:var(--itam-green);font-weight:700;white-space:nowrap;">{val}</span>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
 
     # ── Columna de resultados ───────────────────────────────────────────────
     with col_result:
