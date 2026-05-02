@@ -645,6 +645,9 @@ def build_forecast_chart(df_history: pd.DataFrame, df_fc: pd.DataFrame) -> go.Fi
             showlegend=False,
         ))
 
+        RED = "#E53935"
+        RED_FILL = "rgba(229,57,53,0.18)"
+
         # Punto forecast mes 34 con IC
         fig.add_trace(go.Scatter(
             x          = [BLOCK_FC, BLOCK_FC, BLOCK_FC],
@@ -652,10 +655,10 @@ def build_forecast_chart(df_history: pd.DataFrame, df_fc: pd.DataFrame) -> go.Fi
             mode       = "markers",
             name       = f"Forecast {block_to_label(BLOCK_FC)}: {row['forecast_qty']:.0f} uds",
             marker     = dict(
-                color  = [ITAM_GREEN_FILL, GREY, ITAM_GREEN_FILL],
-                size   = [8, 12, 8],
-                symbol = ["circle", "diamond", "circle"],
-                line   = dict(color=GREY, width=1),
+                color  = [RED_FILL, RED, RED_FILL],
+                size   = [10, 14, 10],
+                symbol = ["star", "star", "star"],
+                line   = dict(color=RED, width=1),
             ),
         ))
 
@@ -663,7 +666,7 @@ def build_forecast_chart(df_history: pd.DataFrame, df_fc: pd.DataFrame) -> go.Fi
         fig.add_shape(type="rect",
             x0=BLOCK_FC - 0.15, x1=BLOCK_FC + 0.15,
             y0=float(row["forecast_ic_lo"]), y1=float(row["forecast_ic_hi"]),
-            fillcolor=ITAM_GREEN_FILL, line_width=0,
+            fillcolor=RED_FILL, line_width=0,
         )
 
     fig.update_layout(
