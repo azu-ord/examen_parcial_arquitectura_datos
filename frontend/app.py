@@ -418,22 +418,24 @@ def _forecast_card_html(qty: float, ic_lo: float, ic_hi: float,
     avg_row = ""
     if avg_fc is not None:
         avg_row = (
-            '<div style="border-top:1px solid var(--border-color);margin-top:0.9rem;'
-            'padding-top:0.75rem;display:flex;justify-content:space-between;align-items:baseline;">'
-            '<span style="color:var(--muted-text);font-size:0.72rem;font-weight:700;'
+            '<div style="border-top:1px solid var(--border-color);margin-top:0.35rem;'
+            'padding-top:0.35rem;display:flex;justify-content:space-between;align-items:baseline;">'
+            '<span style="color:var(--muted-text);font-size:0.62rem;font-weight:700;'
             'letter-spacing:0.05em;text-transform:uppercase;">Promedio / tienda</span>'
-            f'<span style="color:var(--text-color);font-size:1.15rem;font-weight:700;">{avg_fc:.2f} uds</span>'
+            f'<span style="color:var(--text-color);font-size:0.95rem;font-weight:700;">{avg_fc:.2f} uds</span>'
             '</div>'
         )
     return f"""
-    <div class="forecast-card">
-        <div class="forecast-card-label">{label}</div>
-        <div class="forecast-card-value">{qty:.2f}</div>
-        <div class="forecast-card-unit">{unit_text}</div>
-        <div class="forecast-card-ic">
-            <div><span class="ic-label">Mín IC</span><span class="ic-value">{ic_lo:.2f}</span></div>
-            <div><span class="ic-label">Máx IC</span><span class="ic-value">{ic_hi:.2f}</span></div>
+    <div class="forecast-card" style="padding:0.65rem 0.9rem;">
+        <div class="forecast-card-label" style="margin-bottom:0.25rem;font-size:0.62rem;">{label}</div>
+        <div style="display:flex;align-items:baseline;gap:1.2rem;flex-wrap:wrap;">
+            <div class="forecast-card-value" style="font-size:2rem;line-height:1.1;">{qty:.2f}</div>
+            <div style="display:flex;gap:1.5rem;">
+                <div><span class="ic-label" style="font-size:0.6rem;">Mín IC</span><br><span class="ic-value" style="font-size:1rem;">{ic_lo:.2f}</span></div>
+                <div><span class="ic-label" style="font-size:0.6rem;">Máx IC</span><br><span class="ic-value" style="font-size:1rem;">{ic_hi:.2f}</span></div>
+            </div>
         </div>
+        <div class="forecast-card-unit" style="margin-top:0.1rem;margin-bottom:0.35rem;font-size:0.78rem;">{unit_text}</div>
         {avg_row}
     </div>
     """
@@ -447,17 +449,41 @@ def _detail_card_html(rows: list[tuple[str, str]]) -> str:
         f'</div>'
         for k, v in rows
     )
-    return f'<div class="detail-card"><div class="detail-card-label">Detalle</div>{rows_html}</div>'
+    return f'<div class="detail-card" style="padding:0.9rem;"><div class="detail-card-label" style="margin-bottom:0.5rem;">Detalle</div>{rows_html}</div>'
+
+
+def _render_history_forecast_table(df_history: pd.DataFrame, df_fc: pd.DataFrame) -> None:
+    """Muestra la tabla de 1 fila con la celda de forecast resaltada en verde."""
+    FC_COL     = block_to_label(34)
+    FC_COL_LBL = f"{FC_COL} ★ FC"
+    df_t = build_history_forecast_table(df_history, df_fc).rename(columns={FC_COL: FC_COL_LBL})
+
+    def _highlight(col):
+        if col.name == FC_COL_LBL:
+            return ["background-color:rgba(0,122,94,0.12);color:#007A5E;font-weight:700"] * len(col)
+        return [""] * len(col)
+
+    styled = (
+        df_t.style
+        .format(lambda x: f"{x:.2f}" if pd.notna(x) else "—")
+        .apply(_highlight, axis=0)
+    )
+    st.dataframe(styled, use_container_width=True, hide_index=True)
 
 
 def _page_header(title: str, subtitle: str = "") -> None:
-    """Título de página compacto con subtítulo opcional."""
+    """Título de página compacto con subtítulo inline a la derecha."""
     sub_html = (
-        f'<p style="color:var(--muted-text);font-size:0.9rem;margin-top:0;margin-bottom:1rem;">{subtitle}</p>'
+        f'<span style="color:var(--muted-text);font-size:0.85rem;font-weight:400;'
+        f'letter-spacing:0;margin-left:1rem;white-space:nowrap;">{subtitle}</span>'
         if subtitle else ""
     )
     st.markdown(
-        f'<h1 style="font-size:2.2rem;margin-top:-1.1rem;margin-bottom:0.15rem;">{title}</h1>{sub_html}',
+        f'<div style="display:flex;align-items:baseline;justify-content:space-between;'
+        f'margin-top:-1.1rem;margin-bottom:1rem;flex-wrap:wrap;gap:0.25rem;">'
+        f'<h1 style="font-size:2.2rem;margin:0;">{title}</h1>'
+        f'{sub_html}'
+        f'</div>',
         unsafe_allow_html=True,
     )
 
@@ -482,29 +508,29 @@ def block_to_label(n: int) -> str:
 
 def build_history_forecast_table(df_history: pd.DataFrame, df_fc: pd.DataFrame) -> pd.DataFrame:
     """
-    Tabla transpuesta: filas = métrica, columnas = mes.
-      Fila 0 — Ventas Reales : valores históricos meses 22-33, vacío en 34
-      Fila 1 — Forecast       : vacío en meses 22-33, forecast_qty en mes 34
+    Tabla de una sola fila: ventas históricas meses 22-33 + forecast en mes 34.
+    NaN donde no hay dato (se formatea como '—').
     """
     BLOCK_START, BLOCK_FC = 22, 34
     blocks = list(range(BLOCK_START, BLOCK_FC + 1))
     labels = [block_to_label(b) for b in blocks]
 
-    # Ventas reales: merge con historial, NaN donde no hay dato
     hist_map = (
         df_history.set_index("date_block_num")["item_cnt_month"].to_dict()
         if not df_history.empty else {}
     )
-    ventas = [round(hist_map[b], 2) if b in hist_map else None for b in blocks]
+    fc_val = round(float(df_fc.iloc[0]["forecast_qty"]), 2) if not df_fc.empty else float("nan")
 
-    # Forecast: solo en el último bloque
-    fc_val = round(float(df_fc.iloc[0]["forecast_qty"]), 2) if not df_fc.empty else None
-    forecast = [None] * (len(blocks) - 1) + [fc_val]
+    row = {}
+    for b, lbl in zip(blocks, labels):
+        if b == BLOCK_FC:
+            row[lbl] = fc_val
+        elif b in hist_map:
+            row[lbl] = round(float(hist_map[b]), 2)
+        else:
+            row[lbl] = float("nan")
 
-    df_out = pd.DataFrame(
-        {"Métrica": ["Ventas Reales", "Forecast"], **{lbl: [v, f] for lbl, v, f in zip(labels, ventas, forecast)}}
-    )
-    return df_out
+    return pd.DataFrame([row])
 
 
 # ── Gráfico de línea de tiempo ─────────────────────────────────────────────────
@@ -788,10 +814,7 @@ if page == "puntual":
                 fig = build_forecast_chart(df_hist_used, df_fc_used)
                 st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
                 _section_label("Datos históricos y pronosticados")
-                st.dataframe(
-                    build_history_forecast_table(df_hist_used, df_fc_used),
-                    use_container_width=True, hide_index=True,
-                )
+                _render_history_forecast_table(df_hist_used, df_fc_used)
 
                 # Desglose por tienda
                 st.markdown("---")
@@ -871,10 +894,7 @@ if page == "puntual":
                 fig_agg = build_forecast_chart(df_hist_agg, df_fc_agg)
                 st.plotly_chart(fig_agg, use_container_width=True, config={"displayModeBar": False})
                 _section_label("Datos históricos y pronosticados")
-                st.dataframe(
-                    build_history_forecast_table(df_hist_agg, df_fc_agg),
-                    use_container_width=True, hide_index=True,
-                )
+                _render_history_forecast_table(df_hist_agg, df_fc_agg)
 
                 # Tabla de desglose según nivel
                 st.markdown("---")

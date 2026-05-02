@@ -359,9 +359,9 @@ def define_styles_app() -> None:
             display: flex;
             justify-content: space-between;
             align-items: baseline;
-            padding: 0.55rem 0;
+            padding: 0.35rem 0;
             border-bottom: 1px solid var(--border-color);
-            font-size: 0.9rem;
+            font-size: 0.85rem;
             gap: 1rem;
         }
 
