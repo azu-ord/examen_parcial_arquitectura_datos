@@ -227,6 +227,27 @@ def load_metrics_by_category() -> pd.DataFrame:
 
 
 @st.cache_data(ttl=3600)
+def load_eval_scatter(sample: int = 2000) -> pd.DataFrame:
+    """Muestra de pares (actual_qty, forecast_qty, categoría) para scatter plot."""
+    return pd.read_sql(
+        """
+        SELECT ROUND(e.actual_qty::numeric,  2) AS real,
+               ROUND(e.forecast_qty::numeric, 2) AS forecast,
+               p.item_category_name              AS categoria
+        FROM   evaluation_metrics e
+        JOIN   product_catalog p ON e.item_id = p.item_id
+        WHERE  e.granularity = 'item'
+          AND  e.actual_qty  IS NOT NULL
+          AND  e.forecast_qty IS NOT NULL
+        ORDER  BY RANDOM()
+        LIMIT  %(n)s
+        """,
+        get_read_engine(),
+        params={"n": sample},
+    )
+
+
+@st.cache_data(ttl=3600)
 def load_top_error_products(n: int = 20) -> pd.DataFrame:
     return pd.read_sql(
         """
@@ -1204,20 +1225,84 @@ elif page == "evaluacion":
 
     st.divider()
 
-    # RMSE por categoría
+    # ── Scatter: Forecast vs Real ─────────────────────────────────────────────
+    st.subheader("Forecast vs Ventas Reales")
+    st.caption("Cada punto es un par tienda-producto en el mes de evaluación (Oct 2015). "
+               "La línea diagonal representa predicción perfecta.")
+
+    df_scatter = load_eval_scatter(2000)
+    if not df_scatter.empty:
+        max_val = float(max(df_scatter["real"].max(), df_scatter["forecast"].max())) * 1.05
+
+        fig_sc = go.Figure()
+
+        # Línea de predicción perfecta
+        fig_sc.add_trace(go.Scatter(
+            x=[0, max_val], y=[0, max_val],
+            mode="lines",
+            name="Predicción perfecta",
+            line=dict(color="#CCCCCC", width=1.5, dash="dash"),
+            showlegend=True,
+        ))
+
+        # Puntos por categoría
+        for cat in df_scatter["categoria"].unique():
+            df_cat = df_scatter[df_scatter["categoria"] == cat]
+            fig_sc.add_trace(go.Scatter(
+                x=df_cat["real"],
+                y=df_cat["forecast"],
+                mode="markers",
+                name=cat,
+                marker=dict(size=4, opacity=0.55),
+            ))
+
+        fig_sc.update_layout(
+            height=400,
+            margin=dict(l=0, r=0, t=10, b=0),
+            paper_bgcolor="white",
+            plot_bgcolor="white",
+            xaxis=dict(title="Ventas Reales (unidades)", gridcolor="#F0F0F0", rangemode="tozero"),
+            yaxis=dict(title="Forecast (unidades)",      gridcolor="#F0F0F0", rangemode="tozero"),
+            legend=dict(orientation="v", x=1.01, y=1),
+        )
+        st.plotly_chart(fig_sc, use_container_width=True, config={"displayModeBar": False})
+
+    st.divider()
+
+    # ── Bar chart: RMSE por categoría ─────────────────────────────────────────
     st.subheader("RMSE promedio por categoría")
     df_cat_metrics = load_metrics_by_category()
     if not df_cat_metrics.empty:
-        st.dataframe(
-            df_cat_metrics,
-            use_container_width=True,
-            hide_index=True,
-            column_config={
-                "rmse_promedio": st.column_config.NumberColumn("RMSE Promedio", format="%.4f"),
-                "mae_promedio":  st.column_config.NumberColumn("MAE Promedio",  format="%.4f"),
-                "n_pares":       st.column_config.NumberColumn("Pares Shop-Item"),
-            },
+        df_sorted = df_cat_metrics.sort_values("rmse_promedio", ascending=True)
+        fig_bar = go.Figure(go.Bar(
+            x=df_sorted["rmse_promedio"],
+            y=df_sorted["categoria"],
+            orientation="h",
+            marker_color="#007A5E",
+            text=df_sorted["rmse_promedio"].apply(lambda v: f"{v:.4f}"),
+            textposition="outside",
+        ))
+        fig_bar.update_layout(
+            height=max(300, len(df_sorted) * 28),
+            margin=dict(l=0, r=60, t=10, b=0),
+            paper_bgcolor="white",
+            plot_bgcolor="white",
+            xaxis=dict(title="RMSE promedio", gridcolor="#F0F0F0"),
+            yaxis=dict(title=""),
         )
+        st.plotly_chart(fig_bar, use_container_width=True, config={"displayModeBar": False})
+
+        with st.expander("Ver tabla detallada"):
+            st.dataframe(
+                df_cat_metrics,
+                use_container_width=True,
+                hide_index=True,
+                column_config={
+                    "rmse_promedio": st.column_config.NumberColumn("RMSE Promedio", format="%.4f"),
+                    "mae_promedio":  st.column_config.NumberColumn("MAE Promedio",  format="%.4f"),
+                    "n_pares":       st.column_config.NumberColumn("Pares Shop-Item"),
+                },
+            )
 
     st.divider()
 
