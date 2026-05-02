@@ -76,6 +76,32 @@ def get_write_engine():
 
 # ── Data loaders ───────────────────────────────────────────────────────────────
 @st.cache_data(ttl=3600)
+def load_global_kpis() -> dict:
+    """KPIs globales para la barra superior: productos, tiendas, forecast total, RMSE."""
+    df = pd.read_sql(
+        """
+        SELECT
+            COUNT(DISTINCT f.item_id)                          AS n_productos,
+            COUNT(DISTINCT f.shop_id)                          AS n_tiendas,
+            ROUND(SUM(f.forecast_qty)::numeric, 0)             AS forecast_total,
+            (SELECT ROUND(rmse::numeric, 4)
+             FROM evaluation_metrics
+             WHERE granularity = 'global' AND shop_id = -1
+             LIMIT 1)                                          AS rmse
+        FROM forecasts f
+        """,
+        get_read_engine(),
+    )
+    row = df.iloc[0]
+    return {
+        "n_productos":    int(row["n_productos"]),
+        "n_tiendas":      int(row["n_tiendas"]),
+        "forecast_total": int(row["forecast_total"]),
+        "rmse":           float(row["rmse"]) if row["rmse"] is not None else None,
+    }
+
+
+@st.cache_data(ttl=3600)
 def load_categories() -> pd.DataFrame:
     """Solo categorías que tienen al menos un forecast."""
     return pd.read_sql(
@@ -520,6 +546,50 @@ def _render_history_forecast_table(df_history: pd.DataFrame, df_fc: pd.DataFrame
     st.dataframe(styled, use_container_width=True, hide_index=True)
 
 
+def _render_kpi_bar() -> None:
+    """Barra de KPIs globales visible en todas las páginas."""
+    kpis = load_global_kpis()
+    rmse_txt = f"{kpis['rmse']:.4f}" if kpis["rmse"] else "—"
+    st.markdown(
+        f"""
+        <div style="display:flex;gap:0;border:1px solid var(--border-color);
+                    border-radius:6px;overflow:hidden;margin-bottom:1.25rem;
+                    box-shadow:0 1px 4px rgba(0,0,0,0.06);">
+            <div style="flex:1;padding:0.6rem 1rem;border-right:1px solid var(--border-color);">
+                <div style="color:var(--muted-text);font-size:0.62rem;font-weight:700;
+                            letter-spacing:0.08em;text-transform:uppercase;margin-bottom:0.15rem;">
+                    Productos</div>
+                <div style="color:var(--text-color);font-size:1.25rem;font-weight:800;
+                            letter-spacing:-0.02em;">{kpis['n_productos']:,}</div>
+            </div>
+            <div style="flex:1;padding:0.6rem 1rem;border-right:1px solid var(--border-color);">
+                <div style="color:var(--muted-text);font-size:0.62rem;font-weight:700;
+                            letter-spacing:0.08em;text-transform:uppercase;margin-bottom:0.15rem;">
+                    Tiendas</div>
+                <div style="color:var(--text-color);font-size:1.25rem;font-weight:800;
+                            letter-spacing:-0.02em;">{kpis['n_tiendas']:,}</div>
+            </div>
+            <div style="flex:1;padding:0.6rem 1rem;border-right:1px solid var(--border-color);
+                        background:rgba(0,122,94,0.04);">
+                <div style="color:var(--muted-text);font-size:0.62rem;font-weight:700;
+                            letter-spacing:0.08em;text-transform:uppercase;margin-bottom:0.15rem;">
+                    Forecast total · Nov 2015</div>
+                <div style="color:var(--itam-green);font-size:1.25rem;font-weight:800;
+                            letter-spacing:-0.02em;">{kpis['forecast_total']:,} uds</div>
+            </div>
+            <div style="flex:1;padding:0.6rem 1rem;">
+                <div style="color:var(--muted-text);font-size:0.62rem;font-weight:700;
+                            letter-spacing:0.08em;text-transform:uppercase;margin-bottom:0.15rem;">
+                    RMSE global · Modelo {MODEL_VERSION}</div>
+                <div style="color:var(--text-color);font-size:1.25rem;font-weight:800;
+                            letter-spacing:-0.02em;">{rmse_txt}</div>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def _page_header(title: str, subtitle: str = "") -> None:
     """Título de página compacto con subtítulo inline a la derecha."""
     sub_html = (
@@ -755,6 +825,7 @@ page = st.session_state.page
 if page == "puntual":
     _page_header("Pronóstico Puntual",
                  f"Demanda estimada para <strong>{FORECAST_LABEL}</strong> · Modelo {MODEL_VERSION}")
+    _render_kpi_bar()
 
     ALL_CATS   = "— Todas las categorías —"
     ALL_PRODS  = "— Todos los productos —"

@@ -141,6 +141,7 @@ def define_styles_app() -> None:
             border-radius: 4px;
             padding: 1.25rem;
             margin-bottom: 1.25rem;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.07);
         }
 
         /* Botones */
@@ -225,6 +226,12 @@ def define_styles_app() -> None:
             border-top: 3px solid var(--itam-green);
             border-radius: 4px;
             padding: 1rem;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.07);
+            transition: box-shadow 0.2s ease;
+        }
+
+        div[data-testid="stMetric"]:hover {
+            box-shadow: 0 4px 16px rgba(0,0,0,0.11);
         }
 
         div[data-testid="stMetricLabel"] {
@@ -289,6 +296,12 @@ def define_styles_app() -> None:
             padding: 1.5rem;
             text-align: center;
             height: 100%;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.07);
+            transition: box-shadow 0.2s ease;
+        }
+
+        .forecast-card:hover {
+            box-shadow: 0 4px 16px rgba(0,0,0,0.11);
         }
 
         .forecast-card-label {
@@ -344,6 +357,12 @@ def define_styles_app() -> None:
             border-radius: 6px;
             padding: 1.5rem;
             height: 100%;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.07);
+            transition: box-shadow 0.2s ease;
+        }
+
+        .detail-card:hover {
+            box-shadow: 0 4px 16px rgba(0,0,0,0.11);
         }
 
         .detail-card-label {
