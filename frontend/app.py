@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 import plotly.graph_objects as go
 from config import define_styles_app, render_itam_header
 
+
 # ── Logging ────────────────────────────────────────────────────────────────────
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("app")
@@ -939,17 +940,19 @@ elif page == "batch":
         col_m2.metric("Forecast total (uds)", f"{total_fc:,.2f}")
         col_m3.metric("Productos únicos", f"{df_result['item_id'].nunique():,}")
 
+        df_display = df_result.drop(columns=["shop_id", "item_id"], errors="ignore")
+
         st.dataframe(
-            df_result.drop(columns=["shop_id", "item_id"], errors="ignore"),
+            df_display,
             use_container_width=True, hide_index=True,
             column_config={
-                "shop_name":      st.column_config.TextColumn("Tienda"),
-                "item_name":      st.column_config.TextColumn("Producto"),
+                "shop_name":          st.column_config.TextColumn("Tienda"),
+                "item_name":          st.column_config.TextColumn("Producto"),
                 "item_category_name": st.column_config.TextColumn("Categoría"),
-                "forecast_qty":   st.column_config.NumberColumn("Forecast",  format="%.2f"),
-                "forecast_ic_lo": st.column_config.NumberColumn("Mín IC",    format="%.2f"),
-                "forecast_ic_hi": st.column_config.NumberColumn("Máx IC",    format="%.2f"),
-                "model_version":  st.column_config.TextColumn("Modelo"),
+                "forecast_qty":       st.column_config.NumberColumn("Forecast", format="%.2f"),
+                "forecast_ic_lo":     st.column_config.NumberColumn("Mín IC",   format="%.2f"),
+                "forecast_ic_hi":     st.column_config.NumberColumn("Máx IC",   format="%.2f"),
+                "model_version":      st.column_config.TextColumn("Modelo"),
             },
         )
         st.download_button(
@@ -1013,7 +1016,7 @@ elif page == "batch":
                     JOIN   shops           s ON f.shop_id = s.shop_id
                     JOIN   product_catalog p ON f.item_id = p.item_id
                     {where_b}
-                    ORDER  BY p.item_category_name, s.shop_name, p.item_name
+                    ORDER  BY f.forecast_qty DESC
                     """,
                     get_read_engine(), params=params_b,
                 )
@@ -1075,6 +1078,7 @@ elif page == "batch":
                                 JOIN   shops           s ON f.shop_id = s.shop_id
                                 JOIN   product_catalog p ON f.item_id = p.item_id
                                 WHERE  (f.shop_id, f.item_id) IN ({placeholders})
+                                ORDER  BY f.forecast_qty DESC
                                 """,
                                 get_read_engine(),
                             )
