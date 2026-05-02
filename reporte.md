@@ -143,8 +143,10 @@ Athena CTAS agrega `sales_train` por `(shop_id, item_id, date_block_num)` produc
 | `lag_6`, `lag_12` | Ventas de 6 y 12 meses atrás | Captura estacionalidad semestral/anual |
 | `rolling_mean_3/6/12` | Media móvil con `shift(1)` | Suaviza ruido; `shift` evita data leakage |
 | `rolling_std_3` | Desviación estándar 3 meses | Proxy de variabilidad para intervalos de confianza |
-| `item_avg_global` | Media histórica por item (meses 0–32) |Promedio global del nivel de ventas |
+| `item_avg_global` | Media histórica por item (meses 0–32) | Promedio global del nivel de ventas |
 | `shop_avg_global` | Media histórica por tienda (meses 0–32) | Captura diferencias de volumen entre tiendas |
+| `shop_id`, `item_id` | IDs de tienda y producto | Identidad del par a predecir |
+| `item_category_id` | Categoría del producto | Captura patrones de demanda compartidos entre productos del mismo grupo; XGBoost lo consume directamente como entero, sin encoding |
 
 ### 4.4 Decisión de inferencia: pre-cómputo offline
 
@@ -208,25 +210,25 @@ Los intervalos se calculan usando `rolling_std_3` como proxy de variabilidad. Pa
 
 ## 6. Tour de la Aplicación Streamlit
 
-> **URL pública:** `http://
+> **URL pública:** http://future-sales-alb-1133099785.us-east-1.elb.amazonaws.com/
 
 La app está organizada en tres secciones en el sidebar: **Consulta**, **Análisis** y **Operaciones**. La navegación usa `st.session_state` para mantener la vista activa sin recargar la página. Las lecturas van a la réplica RDS y los escrituras (feedback, flagged) van a la instancia primaria.
 
 ### 6.1 📈 Pronóstico Puntual
 
-<IMAGEN>
+![Pronóstico Puntual](preview_front_streamlit.png)
 
 El usuario selecciona en cascada: **Categoría → Producto → Tienda**. La app devuelve tres métricas en tarjetas: demanda estimada, intervalo inferior e intervalo superior. Incluye un expander con la explicación de cómo interpretar el pronóstico y la fuente del intervalo de confianza (desviación estándar histórica del par tienda-producto).
 
 ### 6.2 Pronóstico Batch
 
-<IMAGEN>
+![Pronóstico Batch](batch_view.png)
 
 El usuario sube un CSV con columnas `shop_id` e `item_id`. La app consulta la tabla `forecasts` en RDS usando una cláusula `IN` con todos los pares simultáneamente, sin degradar la experiencia del resto de usuarios. El resultado incluye nombre de tienda, nombre de producto, categoría, `forecast_qty`, `forecast_ic_lo` y `forecast_ic_hi`. Descarga disponible en CSV. Incluye botón para descargar un CSV de ejemplo.
 
 ### 6.3 Evaluación de Modelos
 
-<IMAGEN>
+![Evaluación de Modelos](evaluation_view.png)
 
 Tres bloques:
 - **Métricas globales** — RMSE, MAE, MAPE del modelo v1.0 con comparación inline contra el baseline naive (RMSE 1.3300) y la mejora porcentual.
@@ -235,13 +237,13 @@ Tres bloques:
 
 ### 6.4 Feedback de Negocio
 
-<IMAGEN>
+![Feedback de Negocio](feedback_view.png)
 
 Formulario con validación: correo electrónico, selección en cascada categoría → producto → tienda, campo de texto libre para la observación, y un checkbox para **marcar el producto como problemático** directamente desde el mismo formulario. Al enviar, el comentario se inserta en `feedback` y, si el checkbox está activo, también en `flagged_products`. El caché de productos marcados se invalida automáticamente tras el submit.
 
 ### 6.5 Productos Problema
 
-<IMAGEN>
+![Productos Problema](problem_view.png)
 
 Lista todos los registros de `flagged_products` con tienda, producto, categoría, motivo y fecha, ordenados del más reciente al más antiguo. Incluye contador total de productos marcados, botón de actualización manual del caché y descarga en CSV para el equipo de ML.
 
@@ -249,25 +251,14 @@ Lista todos los registros de `flagged_products` con tienda, producto, categoría
 
 ## 7. Recursos AWS Desplegados
 
-### 7.1 ECS Fargate — servicio Streamlit corriendo
+### 7.1 ECS Fargate — servicio corriendo
 
-<IMAGEN>
+![ECS](image.png)
 
 ### 7.2 CloudFormation — stacks en CREATE_COMPLETE
-
-<IMAGEN>
-
-### 7.3 ECR — imagen Docker publicada
-
-<IMAGEN>
-
-### 7.4 RDS — instancia disponible + réplica
-
-<IMAGEN>
-
-### 7.5 Endpoint público en el browser
-
-<IMAGEN>
+- stack future-sales-app [Fargate]
+- stack sales-stack-rds [RDS]
+![CloudFormation](fargate_cloudformation.png)
 
 ---
 
@@ -302,9 +293,42 @@ Apagar RDS y ECS cuando el POC no esté en demostración activa reduce el costo 
 
 ---
 
-## 9. Limitaciones y Próximos Pasos
+## 9. Reproducibilidad — Comandos del Proyecto
 
-### 9.1 Limitaciones del MVP
+### 9.1 Requisitos previos
+- Python 3.11, [uv](https://github.com/astral-sh/uv), Docker, AWS CLI configurado
+- Archivo `.env` con credenciales de RDS (ver `.env.example`)
+
+### 9.2 Desarrollo local
+
+```bash
+make install      # Crea .venv e instala dependencias
+make run          # Ejecuta Streamlit en http://localhost:8501
+make run-test     # Corre pruebas unitarias con pytest
+make format-black # Formatea código con black
+make format-ruff  # Formatea código con ruff
+```
+
+### 9.3 Docker
+
+```bash
+make docker-build  # Construye imagen future-sales:latest
+make docker-run    # Ejecuta contenedor local con health check
+```
+
+### 9.4 Despliegue en AWS
+
+```bash
+make auth           # Configura credenciales AWS
+make create-ecr-repo  # Crea repo ECR y sube imagen
+make deploy-fargate   # Build → push ECR → CloudFormation ECS
+```
+
+---
+
+## 10. Limitaciones y Próximos Pasos
+
+### 10.1 Limitaciones del MVP
 
 **Datos hasta octubre 2015.** El modelo no captura tendencias post-2015. Para producción se necesitaría un pipeline de ingestión continua de datos nuevos.
 
@@ -314,7 +338,7 @@ Apagar RDS y ECS cuando el POC no esté en demostración activa reduce el costo 
 
 **Sin re-entrenamiento automático.** El pipeline se ejecuta manualmente desde SageMaker Studio.
 
-### 9.2 Próximos pasos hacia producción
+### 10.2 Próximos pasos hacia producción
 
 **Pipeline de ingestión continua**. Automatizar el flujo ETL → features → training → carga RDS usando SageMaker Pipelines, eliminando la necesidad de ejecutar los notebooks manualmente cada vez que lleguen datos nuevos.
 
@@ -327,16 +351,28 @@ Apagar RDS y ECS cuando el POC no esté en demostración activa reduce el costo 
 
 ---
 
-## 10. Uso de Herramientas de IA en el Proyecto
+## 11. Uso de Herramientas de IA en el Proyecto
 
+Se utilizó **Claude Sonnet (Anthropic)** como herramienta de asistencia durante el desarrollo. El equipo la empleó como asistente de programación, no como sustituto del razonamiento ni de las decisiones de ingeniería.
 
-| | |
+| Área | Uso |
 |---|---|
-| **Configuración desde AWS** | Apoyo en la estructuración del `config.yaml` para centralizar parámetros del proyecto (bucket, rutas S3, Glue, validaciones)|
-| **Lectura de Silver desde Athena** | Consulta sobre cómo leer la capa Silver directamente desde Athena usando `awswrangler` por la limitación de espacio en disco en SageMaker Studio. |
-| **Features de media móvil y lags** | Consulta sobre el uso de `rolling` (medias móviles) con `shift(1)` para evitar data leakage|
-| **Optimización de memoria en features** | Apoyo en la implementación de `reduce_dtypes()` para ajustar las columnas a `float32` e `int32`, para reducir el uso de memoria de features durante el entrenamiento. |
-| **Carga de features en chunks (notebook 03)** | Consulta sobre cómo cargar los Parquets de `features_ml` en chunks usando `chunked=True` en `awswrangler` para evitar errores de memoria al cargar los 13 millones de filas en SageMaker. |
-| **Logs del pipeline** | Integración del log  para registrar descripciones, tiempos y conteos por etapa. |
-| **Diagramas Mermaid notebook 04** | Generación de los diagramas de arquitectura y ERD en formato Mermaid|
-| **Documentación** | Generación del esqueleto de este reporte y del `README.md`. |
+| **Configuración desde AWS** | Apoyo en la estructuración del `config.yaml` para centralizar parámetros del proyecto (bucket, rutas S3, Glue, validaciones) |
+| **Lectura de Silver desde Athena** | Consulta sobre cómo leer la capa Silver directamente desde Athena usando `awswrangler` por la limitación de espacio en disco en SageMaker Studio |
+| **Features de media móvil y lags** | Consulta sobre el uso de `rolling` con `shift(1)` para evitar data leakage |
+| **Optimización de memoria en features** | Apoyo en la implementación de `reduce_dtypes()` para ajustar columnas a `float32` e `int32` y reducir uso de memoria durante el entrenamiento |
+| **Carga de features en chunks (notebook 03)** | Consulta sobre cómo cargar Parquets de `features_ml` en chunks con `chunked=True` en `awswrangler` para evitar errores de memoria con 13 M filas en SageMaker |
+| **Logs del pipeline** | Integración del log para registrar descripciones, tiempos y conteos por etapa |
+| **Diagramas Mermaid notebook 04** | Generación de los diagramas de arquitectura y ERD en formato Mermaid |
+| **Diseño y desarrollo del frontend Streamlit** | Apoyo en la implementación de componentes de UI, layout de columnas, lógica de filtros y visualizaciones con Plotly |
+| **Estilos CSS** | Asistencia en el diseño del sistema de estilos (cards, topbar, colores ITAM) dentro de `config.py` |
+| **Gráficos de evaluación de modelos** | Generación del scatter plot Forecast vs Ventas Reales y el bar chart de RMSE por categoría en la pestaña de Evaluación |
+| **Revisión de queries SQL** | Revisión de consultas para agregaciones y filtros dinámicos en las vistas puntual y batch |
+| **Documentación** | Generación del esqueleto de este reporte y del `README.md` |
+
+**Lo que NO fue generado por IA:**
+- El pipeline de datos (Bronze/Silver/Gold) y los ETLs en SageMaker
+- El entrenamiento del modelo XGBoost y el modelo Naive
+- La arquitectura de infraestructura (CloudFormation, ECS, RDS)
+- El diseño del modelo de datos (ERD y tablas RDS)
+- El análisis y las decisiones de diseño del producto
