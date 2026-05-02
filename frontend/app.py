@@ -799,13 +799,19 @@ if page == "puntual":
                         if selected_shop_id is None
                         else f'{selected_shop_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_shop_id}</span>'
                     )
+                    # RMSE del par específico (solo Caso 6)
+                    detail_rows = [
+                        ("Categoría", f'{selected_cat_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_cat_id}</span>'),
+                        ("Producto",  f'{selected_prod_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_prod_id}</span>'),
+                        ("Tienda",    tienda_val),
+                        ("Modelo",    MODEL_VERSION),
+                    ]
+                    if selected_shop_id is not None:
+                        rmse_row = df_stores[df_stores["shop_id"] == selected_shop_id]["rmse"]
+                        if not rmse_row.empty and pd.notna(rmse_row.iloc[0]):
+                            detail_rows.append(("RMSE (eval)", f'{rmse_row.iloc[0]:.4f}'))
                     st.markdown(
-                        _detail_card_html([
-                            ("Categoría", f'{selected_cat_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_cat_id}</span>'),
-                            ("Producto",  f'{selected_prod_name} <span style="color:var(--muted-text);font-weight:400;font-size:0.8rem;">#{selected_prod_id}</span>'),
-                            ("Tienda",    tienda_val),
-                            ("Modelo",    MODEL_VERSION),
-                        ]),
+                        _detail_card_html(detail_rows),
                         unsafe_allow_html=True,
                     )
 
