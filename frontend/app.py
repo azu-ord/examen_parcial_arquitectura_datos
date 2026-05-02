@@ -423,17 +423,17 @@ def _forecast_card_html(qty: float, ic_lo: float, ic_hi: float,
             'padding-top:0.35rem;display:flex;justify-content:space-between;align-items:baseline;">'
             '<span style="color:var(--muted-text);font-size:0.62rem;font-weight:700;'
             'letter-spacing:0.05em;text-transform:uppercase;">Promedio / tienda</span>'
-            f'<span style="color:var(--text-color);font-size:0.95rem;font-weight:700;">{avg_fc:.2f} uds</span>'
+            f'<span style="color:var(--text-color);font-size:0.95rem;font-weight:700;">{avg_fc:.0f} uds</span>'
             '</div>'
         )
     return f"""
     <div class="forecast-card" style="padding:0.65rem 0.9rem;">
         <div class="forecast-card-label" style="margin-bottom:0.25rem;font-size:0.62rem;">{label}</div>
         <div style="display:flex;align-items:baseline;gap:1.2rem;flex-wrap:wrap;">
-            <div class="forecast-card-value" style="font-size:2rem;line-height:1.1;">{qty:.2f}</div>
+            <div class="forecast-card-value" style="font-size:2rem;line-height:1.1;">{qty:.0f}</div>
             <div style="display:flex;gap:1.5rem;">
-                <div><span class="ic-label" style="font-size:0.6rem;">Mín IC</span><br><span class="ic-value" style="font-size:1rem;">{ic_lo:.2f}</span></div>
-                <div><span class="ic-label" style="font-size:0.6rem;">Máx IC</span><br><span class="ic-value" style="font-size:1rem;">{ic_hi:.2f}</span></div>
+                <div><span class="ic-label" style="font-size:0.6rem;">Mín IC</span><br><span class="ic-value" style="font-size:1rem;">{ic_lo:.0f}</span></div>
+                <div><span class="ic-label" style="font-size:0.6rem;">Máx IC</span><br><span class="ic-value" style="font-size:1rem;">{ic_hi:.0f}</span></div>
             </div>
         </div>
         <div class="forecast-card-unit" style="margin-top:0.1rem;margin-bottom:0.35rem;font-size:0.78rem;">{unit_text}</div>
@@ -466,7 +466,7 @@ def _render_history_forecast_table(df_history: pd.DataFrame, df_fc: pd.DataFrame
 
     styled = (
         df_t.style
-        .format(lambda x: f"{x:.2f}" if pd.notna(x) else "—")
+        .format(lambda x: f"{x:.0f}" if pd.notna(x) else "—")
         .apply(_highlight, axis=0)
     )
     st.dataframe(styled, use_container_width=True, hide_index=True)
@@ -602,7 +602,7 @@ def build_forecast_chart(df_history: pd.DataFrame, df_fc: pd.DataFrame) -> go.Fi
             x          = [BLOCK_FC, BLOCK_FC, BLOCK_FC],
             y          = [float(row["forecast_ic_hi"]), float(row["forecast_qty"]), float(row["forecast_ic_lo"])],
             mode       = "markers",
-            name       = f"Forecast {block_to_label(BLOCK_FC)}: {row['forecast_qty']:.2f} uds",
+            name       = f"Forecast {block_to_label(BLOCK_FC)}: {row['forecast_qty']:.0f} uds",
             marker     = dict(
                 color  = [ITAM_GREEN_FILL, GREY, ITAM_GREEN_FILL],
                 size   = [8, 12, 8],
@@ -835,9 +835,9 @@ if page == "puntual":
                     column_config={
                         "shop_id":  None,
                         "tienda":   st.column_config.TextColumn("Tienda"),
-                        "forecast": st.column_config.NumberColumn("Forecast", format="%.2f uds"),
-                        "ic_min":   st.column_config.NumberColumn("Mín IC",   format="%.2f"),
-                        "ic_max":   st.column_config.NumberColumn("Máx IC",   format="%.2f"),
+                        "forecast": st.column_config.NumberColumn("Forecast", format="%.0f uds"),
+                        "ic_min":   st.column_config.NumberColumn("Mín IC",   format="%.0f"),
+                        "ic_max":   st.column_config.NumberColumn("Máx IC",   format="%.0f"),
                         "rmse":     st.column_config.NumberColumn("RMSE",     format="%.2f"),
                     },
                 )
@@ -907,7 +907,7 @@ if page == "puntual":
                         df_bk, use_container_width=True, hide_index=True,
                         column_config={
                             "categoria": st.column_config.TextColumn("Categoría"),
-                            "forecast":  st.column_config.NumberColumn("Forecast", format="%.2f uds"),
+                            "forecast":  st.column_config.NumberColumn("Forecast", format="%.0f uds"),
                             "productos": st.column_config.NumberColumn("Productos"),
                             "tiendas":   st.column_config.NumberColumn("Tiendas"),
                         },
@@ -920,7 +920,7 @@ if page == "puntual":
                         df_bk, use_container_width=True, hide_index=True,
                         column_config={
                             "tienda":    st.column_config.TextColumn("Tienda"),
-                            "forecast":  st.column_config.NumberColumn("Forecast", format="%.2f uds"),
+                            "forecast":  st.column_config.NumberColumn("Forecast", format="%.0f uds"),
                             "productos": st.column_config.NumberColumn("Productos"),
                         },
                     )
@@ -937,7 +937,7 @@ elif page == "batch":
         total_fc = df_result["forecast_qty"].sum()
         col_m1, col_m2, col_m3 = st.columns(3)
         col_m1.metric("Pronósticos encontrados", f"{len(df_result):,}")
-        col_m2.metric("Forecast total (uds)", f"{total_fc:,.2f}")
+        col_m2.metric("Forecast total (uds)", f"{total_fc:,.0f}")
         col_m3.metric("Productos únicos", f"{df_result['item_id'].nunique():,}")
 
         df_display = df_result.drop(columns=["shop_id", "item_id"], errors="ignore")
@@ -949,9 +949,9 @@ elif page == "batch":
                 "shop_name":          st.column_config.TextColumn("Tienda"),
                 "item_name":          st.column_config.TextColumn("Producto"),
                 "item_category_name": st.column_config.TextColumn("Categoría"),
-                "forecast_qty":       st.column_config.NumberColumn("Forecast", format="%.2f"),
-                "forecast_ic_lo":     st.column_config.NumberColumn("Mín IC",   format="%.2f"),
-                "forecast_ic_hi":     st.column_config.NumberColumn("Máx IC",   format="%.2f"),
+                "forecast_qty":       st.column_config.NumberColumn("Forecast", format="%.0f"),
+                "forecast_ic_lo":     st.column_config.NumberColumn("Mín IC",   format="%.0f"),
+                "forecast_ic_hi":     st.column_config.NumberColumn("Máx IC",   format="%.0f"),
                 "model_version":      st.column_config.TextColumn("Modelo"),
             },
         )
