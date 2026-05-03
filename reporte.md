@@ -202,7 +202,7 @@ El modelo XGBoost supera al naive en todas las métricas sobre el conjunto de ev
 
 ### 5.3 Feature importance
 
-![FEATURES](artifacts/feature_importance.png)
+![FEATURES](screenshots/feature_importance.png)
 
 ### 5.4 Intervalos de confianza
 
