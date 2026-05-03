@@ -35,11 +35,24 @@ def define_styles_app() -> None:
         }
 
         .block-container {
-            padding-top: 0 !important;
+            padding-top: 0rem !important;
             padding-bottom: 2rem;
             max-width: 100%;
             padding-left: 1rem !important;
             padding-right: 1rem !important;
+        }
+
+        /* Elimina el padding interno que Streamlit añade sobre el primer elemento */
+        div[data-testid="stAppViewBlockContainer"] {
+            padding-top: 0rem !important;
+        }
+
+        div[data-testid="stMainBlockContainer"] {
+            padding-top: 0rem !important;
+        }
+
+        div[data-testid="stVerticalBlock"] > div:first-child {
+            margin-top: 0rem !important;
         }
 
 
@@ -74,7 +87,7 @@ def define_styles_app() -> None:
             color: #FFFFFF;
             padding: 0.85rem 1.25rem;
             border-radius: 0;
-            margin-bottom: 1.75rem;
+            margin-bottom: 0rem;
             margin-left: -1rem;
             margin-right: -1rem;
             display: flex;
@@ -87,6 +100,15 @@ def define_styles_app() -> None:
             font-weight: 800;
             font-size: 1.55rem;
             letter-spacing: -0.05em;
+            line-height: 1.1;
+        }
+
+        .app-topbar-platform {
+            color: rgba(255, 255, 255, 0.85);
+            font-size: 1rem;
+            font-weight: 500;
+            margin-top: 0.1rem;
+            letter-spacing: 0;
         }
 
         .app-topbar-title {
@@ -119,6 +141,7 @@ def define_styles_app() -> None:
             border-radius: 4px;
             padding: 1.25rem;
             margin-bottom: 1.25rem;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.07);
         }
 
         /* Botones */
@@ -203,6 +226,12 @@ def define_styles_app() -> None:
             border-top: 3px solid var(--itam-green);
             border-radius: 4px;
             padding: 1rem;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.07);
+            transition: box-shadow 0.2s ease;
+        }
+
+        div[data-testid="stMetric"]:hover {
+            box-shadow: 0 4px 16px rgba(0,0,0,0.11);
         }
 
         div[data-testid="stMetricLabel"] {
@@ -249,15 +278,125 @@ def define_styles_app() -> None:
         }
 
         #MainMenu {
-            visibility: hidden;
+            display: none;
         }
 
         footer {
-            visibility: hidden;
+            display: none;
         }
 
-        header {
-            visibility: hidden;
+        header[data-testid="stHeader"] {
+            display: none;
+        }
+
+        /* ── Forecast cards ─────────────────────────────────────── */
+        .forecast-card {
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 1.5rem;
+            text-align: center;
+            height: 100%;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.07);
+            transition: box-shadow 0.2s ease;
+        }
+
+        .forecast-card:hover {
+            box-shadow: 0 4px 16px rgba(0,0,0,0.11);
+        }
+
+        .forecast-card-label {
+            color: var(--muted-text);
+            font-size: 0.68rem;
+            font-weight: 700;
+            letter-spacing: 0.09em;
+            text-transform: uppercase;
+            margin-bottom: 0.75rem;
+        }
+
+        .forecast-card-value {
+            color: var(--itam-green);
+            font-size: 3.8rem;
+            font-weight: 800;
+            line-height: 1;
+            letter-spacing: -0.04em;
+        }
+
+        .forecast-card-unit {
+            color: var(--muted-text);
+            font-size: 0.85rem;
+            margin-top: 0.3rem;
+            margin-bottom: 1.25rem;
+        }
+
+        .forecast-card-ic {
+            display: flex;
+            justify-content: center;
+            gap: 2.5rem;
+            border-top: 1px solid var(--border-color);
+            padding-top: 0.9rem;
+        }
+
+        .ic-label {
+            color: var(--muted-text);
+            font-size: 0.68rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            display: block;
+            margin-bottom: 0.15rem;
+        }
+
+        .ic-value {
+            color: var(--text-color);
+            font-size: 1.2rem;
+            font-weight: 700;
+        }
+
+        .detail-card {
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 1.5rem;
+            height: 100%;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.07);
+            transition: box-shadow 0.2s ease;
+        }
+
+        .detail-card:hover {
+            box-shadow: 0 4px 16px rgba(0,0,0,0.11);
+        }
+
+        .detail-card-label {
+            color: var(--muted-text);
+            font-size: 0.68rem;
+            font-weight: 700;
+            letter-spacing: 0.09em;
+            text-transform: uppercase;
+            margin-bottom: 1rem;
+        }
+
+        .detail-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            padding: 0.35rem 0;
+            border-bottom: 1px solid var(--border-color);
+            font-size: 0.85rem;
+            gap: 1rem;
+        }
+
+        .detail-row:last-child {
+            border-bottom: none;
+        }
+
+        .detail-key {
+            color: var(--muted-text);
+            white-space: nowrap;
+        }
+
+        .detail-val {
+            color: var(--text-color);
+            font-weight: 600;
+            text-align: right;
         }
 
         /* ── Sidebar ────────────────────────────────────────────── */
@@ -356,15 +495,11 @@ def render_itam_header() -> None:
     st.markdown(
         """
         <div class="app-topbar">
-            <div class="app-topbar-logo">ITAM</div>
-            <div class="app-topbar-title">Arquitectura de Datos · Métodos de Gran Escala</div>
-        </div>
-
-        <div class="app-title-block">
-            <h1>Plataforma de Pronóstico de Ventas · 1C Company</h1>
-            <div class="app-subtitle">
-                Aplicación prototipo para consulta de pronósticos de ventas.
+            <div>
+                <div class="app-topbar-logo">ITAM</div>
+                <div class="app-topbar-platform">Plataforma de Pronóstico de Ventas · 1C Company</div>
             </div>
+            <div class="app-topbar-title">Arquitectura de Datos · Métodos de Gran Escala</div>
         </div>
         """,
         unsafe_allow_html=True,
