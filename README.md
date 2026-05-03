@@ -154,23 +154,23 @@ Se optó por pre-computar todos los pronósticos offline y almacenarlos en RDS. 
 ### Pronóstico Puntual
 Permite filtrar por categoría, tienda y producto. Muestra forecast con intervalos de confianza, gráfica histórica + proyección, tabla de datos y desglose por tienda o categoría.
 
-![Puntual](preview_front_streamlit.png)
+![Puntual](screenshots/preview_front_streamlit.png)
 
 ### Pronóstico Batch
 Dos modos: selección por filtros (categoría/tienda) y carga de CSV con pares shop_id/item_id. Exporta resultados en CSV ordenados por mayor demanda.
 
-![Batch](batch_view.png)
+![Batch](screenshots/batch_view.png)
 
 ### Evaluación de Modelos
 KPIs globales, scatter plot Forecast vs Real, RMSE por categoría y top pares con mayor error.
 
-![Evaluacion](evaluation_view.png)
+![Evaluacion](screenshots/evaluation_view.png)
 
 ### Feedback y Productos Problema
 Captura observaciones del equipo de negocio y lista productos identificados como problemáticos para revisión del equipo de ML.
 
-![Feedback](feedback_view.png)
-![Productos Problema](problem_view.png)
+![Feedback](screenshots/feedback_view.png)
+![Productos Problema](screenshots/problem_view.png)
 
 ---
 
