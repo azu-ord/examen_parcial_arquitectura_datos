@@ -37,6 +37,7 @@ Desarrollar un modelo escalable, testeable y containerizado que permita:
 
 ## Flujo de datos
 
+```
 Kaggle CSV
     │
     ▼
@@ -58,7 +59,7 @@ S3 Bronze  ──► S3 Silver ──► S3 Gold / features_ml
                              ECS Fargate (Streamlit)
                                      │
                               URL pública
-                              
+```
 
 ### Features utilizadas (`FEATURE_COLS`)
 
@@ -177,19 +178,19 @@ Captura observaciones del equipo de negocio y lista productos identificados como
 
 ### ECS Fargate — servicio corriendo
 
-![ECS](screenshots/ECS.png)
+![ECS](screenshots/ECS.jpeg)
 
 ### CloudFormation — stacks en CREATE_COMPLETE
 
-![CloudFormation](screenshots/stack.png)
+![CloudFormation](screenshots/stack.jpeg)
 
 ### RDS
 
-![RDS](screenshots/RDS.png)
+![RDS](screenshots/RDS.jpeg)
 
 ### ECR
 
-![ECR](screenshots/ECR.png)
+![ECR](screenshots/ECR.jpeg)
 
 
 ---

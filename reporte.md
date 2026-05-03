@@ -255,19 +255,19 @@ Lista todos los registros de `flagged_products` con tienda, producto, categoría
 
 ### ECS Fargate — servicio corriendo
 
-![ECS](screenshots/ECS.png)
+![ECS](screenshots/ECS.jpeg)
 
 ### CloudFormation — stacks en CREATE_COMPLETE
 
-![CloudFormation](screenshots/stack.png)
+![CloudFormation](screenshots/stack.jpeg)
 
 ### RDS
 
-![RDS](screenshots/RDS.png)
+![RDS](screenshots/RDS.jpeg)
 
 ### ECR
 
-![ECR](screenshots/ECR.png)
+![ECR](screenshots/ECR.jpeg)
 
 ---
 
