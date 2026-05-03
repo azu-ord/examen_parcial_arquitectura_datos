@@ -14,6 +14,8 @@
 - **Daniel Miranda Badillo**
 
 **Repositorio:** https://github.com/azu-ord/examen_parcial_arquitectura_datos.git
+**URL aplicación:** http://future-sales-alb-1133099785.us-east-1.elb.amazonaws.com/
+**Video**: https://drive.google.com/file/d/1FVEHXb8YCK-WGAWKFcopO6QIUrJo4YRM/view?usp=sharing
 
 ---
 ## 1. Descripción del Problema de Negocio
