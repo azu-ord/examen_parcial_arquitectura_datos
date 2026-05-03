@@ -1,3 +1,5 @@
+![logo](screenshots/logo_itam.png)
+
 # Reporte del POC — 1C Company Forecast
 ### Producto de Datos de Pronóstico de Ventas
 
@@ -38,7 +40,7 @@
 ## 2. Arquitectura de la Solución
 
 
-* Figura arquitectura
+![Arquitectura](screenshots/examen_parcial.drawio.png)
 
 ### 2.1 Flujo de datos end-to-end
 
@@ -96,7 +98,7 @@ S3 Bronze  ──► S3 Silver ──► S3 Gold / features_ml
 
 ## 3. Modelo de Datos
 
-** Diagrama ERD drawio**
+![ERD](screenshots/erd.png)
 
 ### 3.1 Descripción de tablas
 
@@ -176,7 +178,7 @@ El secret `itam/rds/1c-forecast/credentials` almacena `username`, `password`, `d
 |---|---|
 | Algoritmo | XGBoost Regressor |
 | `n_estimators` (máx) | 1 000 (early stopping: 50 rondas) |
-| Árboles finales | 36 |
+| Árboles finales | 29 |
 | `learning_rate` | 0.05 |
 | `max_depth` | 6 |
 | `subsample` / `colsample_bytree` | 0.8 / 0.8 |
@@ -192,19 +194,19 @@ El baseline naive predice que las ventas del próximo mes son iguales a las del 
 
 | Métrica | Naive (baseline) | XGBoost | Mejora |
 |---|---|---|---|
-| **RMSE** | 1.3300 | **0.7407** | −44.3% |
-| **MAE** | 0.3408 | **0.2381** | −30.1% |
-| **MAPE** | 96.28% | **73.88%** | −23.3 pp |
+| **RMSE** | 1.3300 | **0.7450** | −44.0% |
+| **MAE** | 0.3408 | **0.2451** | −28.1% |
+| **MAPE** | 96.28% | **73.61%** | −23.5 pp |
 
 El modelo XGBoost supera al naive en todas las métricas sobre el conjunto de evaluación.
 
 ### 5.3 Feature importance
 
-
+![FEATURES](screenshots/feature_importance.png)
 
 ### 5.4 Intervalos de confianza
 
-Los intervalos se calculan usando `rolling_std_3` como proxy de variabilidad. Para pares con varianza cero (ventas constantes de 0 en los últimos 3 meses — ~95.5% de los pares), se aplica un piso mínimo de ±RMSE (0.74 unidades) para evitar intervalos colapsados en la visualización.
+Los intervalos se calculan usando `rolling_std_3` como proxy de variabilidad. Para pares con varianza cero (ventas constantes de 0 en los últimos 3 meses - ~95.5% de los pares), se aplica un piso mínimo de ±RMSE (0.74 unidades) para evitar intervalos colapsados en la visualización.
 
 ---
 
@@ -216,34 +218,34 @@ La app está organizada en tres secciones en el sidebar: **Consulta**, **Anális
 
 ### 6.1 📈 Pronóstico Puntual
 
-![Pronóstico Puntual](preview_front_streamlit.png)
+![Pronóstico Puntual](screenshots/preview_front_streamlit.png)
 
 El usuario selecciona en cascada: **Categoría → Producto → Tienda**. La app devuelve tres métricas en tarjetas: demanda estimada, intervalo inferior e intervalo superior. Incluye un expander con la explicación de cómo interpretar el pronóstico y la fuente del intervalo de confianza (desviación estándar histórica del par tienda-producto).
 
 ### 6.2 Pronóstico Batch
 
-![Pronóstico Batch](batch_view.png)
+![Pronóstico Batch](screenshots/batch_view.png)
 
 El usuario sube un CSV con columnas `shop_id` e `item_id`. La app consulta la tabla `forecasts` en RDS usando una cláusula `IN` con todos los pares simultáneamente, sin degradar la experiencia del resto de usuarios. El resultado incluye nombre de tienda, nombre de producto, categoría, `forecast_qty`, `forecast_ic_lo` y `forecast_ic_hi`. Descarga disponible en CSV. Incluye botón para descargar un CSV de ejemplo.
 
 ### 6.3 Evaluación de Modelos
 
-![Evaluación de Modelos](evaluation_view.png)
+![Evaluación de Modelos](screenshots/evaluation_view.png)
 
 Tres bloques:
-- **Métricas globales** — RMSE, MAE, MAPE del modelo v1.0 con comparación inline contra el baseline naive (RMSE 1.3300) y la mejora porcentual.
-- **RMSE promedio por categoría** — tabla con RMSE y MAE agregados por `item_category_name` y conteo de pares, ordenada de mayor a menor error.
-- **Top N pares con mayor error** — slider configurable (5–50 pares), muestra nombre de producto, tienda, categoría, RMSE, MAE, ventas reales y forecast. Descarga en CSV.
+- **Métricas globales** - RMSE, MAE, MAPE del modelo v1.0 con comparación inline contra el baseline naive (RMSE 1.3300) y la mejora porcentual.
+- **RMSE promedio por categoría** - tabla con RMSE y MAE agregados por `item_category_name` y conteo de pares, ordenada de mayor a menor error.
+- **Top N pares con mayor error** - slider configurable (5–50 pares), muestra nombre de producto, tienda, categoría, RMSE, MAE, ventas reales y forecast. Descarga en CSV.
 
 ### 6.4 Feedback de Negocio
 
-![Feedback de Negocio](feedback_view.png)
+![Feedback de Negocio](screenshots/feedback_view.png)
 
 Formulario con validación: correo electrónico, selección en cascada categoría → producto → tienda, campo de texto libre para la observación, y un checkbox para **marcar el producto como problemático** directamente desde el mismo formulario. Al enviar, el comentario se inserta en `feedback` y, si el checkbox está activo, también en `flagged_products`. El caché de productos marcados se invalida automáticamente tras el submit.
 
 ### 6.5 Productos Problema
 
-![Productos Problema](problem_view.png)
+![Productos Problema](screenshots/problem_view.png)
 
 Lista todos los registros de `flagged_products` con tienda, producto, categoría, motivo y fecha, ordenados del más reciente al más antiguo. Incluye contador total de productos marcados, botón de actualización manual del caché y descarga en CSV para el equipo de ML.
 
@@ -251,14 +253,21 @@ Lista todos los registros de `flagged_products` con tienda, producto, categoría
 
 ## 7. Recursos AWS Desplegados
 
-### 7.1 ECS Fargate — servicio corriendo
+### ECS Fargate — servicio corriendo
 
-![ECS](image.png)
+![ECS](screenshots/ECS.jpeg)
 
-### 7.2 CloudFormation — stacks en CREATE_COMPLETE
-- stack future-sales-app [Fargate]
-- stack sales-stack-rds [RDS]
-![CloudFormation](fargate_cloudformation.png)
+### CloudFormation - stacks en CREATE_COMPLETE
+
+![CloudFormation](screenshots/stack.jpeg)
+
+### RDS
+
+![RDS](screenshots/RDS.jpeg)
+
+### ECR
+
+![ECR](screenshots/ECR.jpeg)
 
 ---
 
@@ -274,12 +283,12 @@ Lista todos los registros de `flagged_products` con tienda, producto, categoría
 | Amazon S3 (Data Lake) | ~50 GB + requests | ~$3 |
 | Glue + Athena | Uso eventual para re-entrenamiento | ~$1 |
 | Secrets Manager | 1 secret | < $1 |
-| SageMaker Studio — ETL | ml.m5.large, ~20 min (NB01 + NB02) | ~$0.04 por ejecución |
-| SageMaker Studio — Training | ml.m5.large, ~30 min (NB03) | ~$0.06 por ejecución |
+| SageMaker Studio - ETL | ml.m5.large, ~20 min (NB01 + NB02) | ~$0.04 por ejecución |
+| SageMaker Studio - Training | ml.m5.large, ~30 min (NB03) | ~$0.06 por ejecución |
 | **TOTAL estimado (infraestructura activa)** | | **~$40/mes** |
 | **TOTAL estimado (POC inactivo)** | Solo S3 + Secrets Manager | **~$3/mes** |
 
-> La instancia `ml.m5.large` ($0.115/hora en us-east-1) se usa tanto para ETL como para entrenamiento. El costo por ejecución completa del pipeline (NB01 + NB02 + NB03 ≈ 50 min) es aproximadamente **$0.10** — marginal frente al costo fijo mensual de RDS y Fargate.
+> La instancia `ml.m5.large` ($0.115/hora en us-east-1) se usa tanto para ETL como para entrenamiento. El costo por ejecución completa del pipeline (NB01 + NB02 + NB03 ≈ 50 min) es aproximadamente **$0.10**. Marginal frente al costo fijo mensual de RDS y Fargate.
 
 Apagar RDS y ECS cuando el POC no esté en demostración activa reduce el costo a **~$3/mes**. CloudFormation permite recrear toda la infraestructura en ~10 minutos.
 
@@ -293,7 +302,7 @@ Apagar RDS y ECS cuando el POC no esté en demostración activa reduce el costo 
 
 ---
 
-## 9. Reproducibilidad — Comandos del Proyecto
+## 9. Reproducibilidad - Comandos del Proyecto
 
 ### 9.1 Requisitos previos
 - Python 3.11, [uv](https://github.com/astral-sh/uv), Docker, AWS CLI configurado
