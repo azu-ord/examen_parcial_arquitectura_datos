@@ -206,7 +206,7 @@ El modelo XGBoost supera al naive en todas las métricas sobre el conjunto de ev
 
 ### 5.4 Intervalos de confianza
 
-Los intervalos se calculan usando `rolling_std_3` como proxy de variabilidad. Para pares con varianza cero (ventas constantes de 0 en los últimos 3 meses — ~95.5% de los pares), se aplica un piso mínimo de ±RMSE (0.74 unidades) para evitar intervalos colapsados en la visualización.
+Los intervalos se calculan usando `rolling_std_3` como proxy de variabilidad. Para pares con varianza cero (ventas constantes de 0 en los últimos 3 meses - ~95.5% de los pares), se aplica un piso mínimo de ±RMSE (0.74 unidades) para evitar intervalos colapsados en la visualización.
 
 ---
 
@@ -233,9 +233,9 @@ El usuario sube un CSV con columnas `shop_id` e `item_id`. La app consulta la ta
 ![Evaluación de Modelos](screenshots/evaluation_view.png)
 
 Tres bloques:
-- **Métricas globales** — RMSE, MAE, MAPE del modelo v1.0 con comparación inline contra el baseline naive (RMSE 1.3300) y la mejora porcentual.
-- **RMSE promedio por categoría** — tabla con RMSE y MAE agregados por `item_category_name` y conteo de pares, ordenada de mayor a menor error.
-- **Top N pares con mayor error** — slider configurable (5–50 pares), muestra nombre de producto, tienda, categoría, RMSE, MAE, ventas reales y forecast. Descarga en CSV.
+- **Métricas globales** - RMSE, MAE, MAPE del modelo v1.0 con comparación inline contra el baseline naive (RMSE 1.3300) y la mejora porcentual.
+- **RMSE promedio por categoría** - tabla con RMSE y MAE agregados por `item_category_name` y conteo de pares, ordenada de mayor a menor error.
+- **Top N pares con mayor error** - slider configurable (5–50 pares), muestra nombre de producto, tienda, categoría, RMSE, MAE, ventas reales y forecast. Descarga en CSV.
 
 ### 6.4 Feedback de Negocio
 
@@ -257,7 +257,7 @@ Lista todos los registros de `flagged_products` con tienda, producto, categoría
 
 ![ECS](screenshots/ECS.jpeg)
 
-### CloudFormation — stacks en CREATE_COMPLETE
+### CloudFormation - stacks en CREATE_COMPLETE
 
 ![CloudFormation](screenshots/stack.jpeg)
 
@@ -283,12 +283,12 @@ Lista todos los registros de `flagged_products` con tienda, producto, categoría
 | Amazon S3 (Data Lake) | ~50 GB + requests | ~$3 |
 | Glue + Athena | Uso eventual para re-entrenamiento | ~$1 |
 | Secrets Manager | 1 secret | < $1 |
-| SageMaker Studio — ETL | ml.m5.large, ~20 min (NB01 + NB02) | ~$0.04 por ejecución |
-| SageMaker Studio — Training | ml.m5.large, ~30 min (NB03) | ~$0.06 por ejecución |
+| SageMaker Studio - ETL | ml.m5.large, ~20 min (NB01 + NB02) | ~$0.04 por ejecución |
+| SageMaker Studio - Training | ml.m5.large, ~30 min (NB03) | ~$0.06 por ejecución |
 | **TOTAL estimado (infraestructura activa)** | | **~$40/mes** |
 | **TOTAL estimado (POC inactivo)** | Solo S3 + Secrets Manager | **~$3/mes** |
 
-> La instancia `ml.m5.large` ($0.115/hora en us-east-1) se usa tanto para ETL como para entrenamiento. El costo por ejecución completa del pipeline (NB01 + NB02 + NB03 ≈ 50 min) es aproximadamente **$0.10** — marginal frente al costo fijo mensual de RDS y Fargate.
+> La instancia `ml.m5.large` ($0.115/hora en us-east-1) se usa tanto para ETL como para entrenamiento. El costo por ejecución completa del pipeline (NB01 + NB02 + NB03 ≈ 50 min) es aproximadamente **$0.10**. Marginal frente al costo fijo mensual de RDS y Fargate.
 
 Apagar RDS y ECS cuando el POC no esté en demostración activa reduce el costo a **~$3/mes**. CloudFormation permite recrear toda la infraestructura en ~10 minutos.
 
@@ -302,7 +302,7 @@ Apagar RDS y ECS cuando el POC no esté en demostración activa reduce el costo 
 
 ---
 
-## 9. Reproducibilidad — Comandos del Proyecto
+## 9. Reproducibilidad - Comandos del Proyecto
 
 ### 9.1 Requisitos previos
 - Python 3.11, [uv](https://github.com/astral-sh/uv), Docker, AWS CLI configurado
